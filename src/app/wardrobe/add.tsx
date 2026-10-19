@@ -1,6 +1,12 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { Image } from "expo-image";
+import { Directory, File, Paths } from "expo-file-system";
+import { fetch } from "expo/fetch";
+import * as ImagePicker from "expo-image-picker";
 import { useEffect, useState } from "react";
 import {
+    ActivityIndicator,
+    Alert,
     KeyboardAvoidingView,
     Platform,
     Pressable,
@@ -28,10 +34,16 @@ import {
     type WardrobeMainType,
 } from "@/data/wardrobe-data";
 import { useTheme } from "@/hooks/use-theme";
-import {
-    pickWardrobeImage,
-    type WardrobeMedia,
-} from "@/services/temporary-media-service";
+
+const BACKEND_URL = (
+  process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:8000"
+).replace(/\/+$/, "");
+
+type RemoveBackgroundResponse = {
+  mimeType: string;
+  imageBase64: string;
+  message: string;
+};
 
 type Draft = {
   name: string;
@@ -82,6 +94,7 @@ export default function AddItemScreen() {
     productUrl?: string;
     retailer?: string;
     editId?: string;
+    imageUri?: string;
   }>();
   const [draft, setDraft] = useState<Draft>({
     ...initialDraft,
@@ -91,9 +104,14 @@ export default function AddItemScreen() {
   const [errors, setErrors] = useState<Partial<Record<keyof Draft, string>>>(
     {},
   );
-  const [media, setMedia] = useState<WardrobeMedia | null>(null);
+  const [imageUri, setImageUri] = useState<string | null>(
+    params.imageUri ?? null
+  );
+  const [showPhotoOptions, setShowPhotoOptions] = useState(false);
+  const [isProcessingPhoto, setIsProcessingPhoto] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [photoProcessed, setPhotoProcessed] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [isPicking, setIsPicking] = useState(false);
   const [success, setSuccess] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [existingItem, setExistingItem] = useState<WardrobeItem | null>(null);
@@ -114,6 +132,7 @@ export default function AddItemScreen() {
           setSaveError("This item could not be found.");
         } else {
           setExistingItem(item);
+          setImageUri(params.imageUri ?? item.imageUri ?? null);
           setDraft({
             name: item.name,
             mainType: item.mainType,
@@ -138,18 +157,131 @@ export default function AddItemScreen() {
       })
       .catch(() => setSaveError("We could not load this item."))
       .finally(() => setIsLoadingItem(false));
-  }, [params.editId, params.productUrl, params.retailer]);
+  }, [params.editId, params.imageUri, params.productUrl, params.retailer]);
 
   const update = <Key extends keyof Draft>(key: Key, value: Draft[Key]) => {
     setDraft((current) => ({ ...current, [key]: value }));
     setErrors((current) => ({ ...current, [key]: undefined }));
   };
 
-  const chooseMedia = async (method: "camera" | "library") => {
-    setIsPicking(true);
-    const selectedMedia = await pickWardrobeImage(method);
-    setMedia(selectedMedia);
-    setIsPicking(false);
+  const choosePhoto = async (source: "camera" | "library") => {
+    setShowPhotoOptions(false);
+    setPhotoError(null);
+    setPhotoProcessed(false);
+    setIsProcessingPhoto(true);
+
+    try {
+      if (source === "camera") {
+        const permission = await ImagePicker.requestCameraPermissionsAsync();
+        if (!permission.granted) {
+          Alert.alert(
+            "Permission required",
+            "Camera permission is required to take a photo."
+          );
+          return;
+        }
+      }
+
+      const result =
+        source === "camera"
+          ? await ImagePicker.launchCameraAsync({
+              mediaTypes: ["images"],
+              allowsEditing: true,
+              aspect: [4, 3],
+              quality: 0.9,
+            })
+          : await ImagePicker.launchImageLibraryAsync({
+              mediaTypes: ["images"],
+              allowsEditing: true,
+              aspect: [4, 3],
+              quality: 0.9,
+            });
+
+      if (result.canceled || result.assets.length === 0) {
+        return;
+      }
+
+      const asset = result.assets[0];
+      const formData = new FormData();
+
+      if (Platform.OS === "web") {
+        if (!asset.file) {
+          throw new Error("Unable to read the selected image. Please choose it again.");
+        }
+
+        formData.append("file", asset.file, asset.fileName ?? asset.file.name);
+      } else {
+        formData.append("file", new File(asset.uri));
+      }
+
+      const response = await fetch(
+        `${BACKEND_URL}/api/images/remove-background`,
+        {
+          method: "POST",
+          body: formData,
+          headers: { Accept: "application/json" },
+        }
+      );
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        let message = errorText;
+
+        try {
+          const errorData: unknown = JSON.parse(errorText);
+          if (
+            typeof errorData === "object" &&
+            errorData !== null &&
+            "detail" in errorData &&
+            typeof errorData.detail === "string"
+          ) {
+            message = errorData.detail;
+          }
+        } catch {
+          // Keep the plain-text response when the server did not return JSON.
+        }
+
+        throw new Error(
+          message || `Background removal failed (${response.status}).`
+        );
+      }
+
+      const processed =
+        (await response.json()) as RemoveBackgroundResponse;
+
+      if (Platform.OS === "web") {
+        setImageUri(
+          `data:${processed.mimeType};base64,${processed.imageBase64}`
+        );
+      } else {
+        const imageDirectory = new Directory(
+          Paths.document,
+          "wardrobe-images"
+        );
+        if (!imageDirectory.exists) {
+          imageDirectory.create({ intermediates: true });
+        }
+
+        const imageFile = new File(
+          imageDirectory,
+          `wardrobe-${Date.now()}.png`
+        );
+        imageFile.create();
+        imageFile.write(processed.imageBase64, { encoding: "base64" });
+        setImageUri(imageFile.uri);
+      }
+
+      setPhotoProcessed(true);
+    } catch (error) {
+      console.error(error);
+      setPhotoError(
+        error instanceof Error
+          ? error.message
+          : "Unable to process the selected photo."
+      );
+    } finally {
+      setIsProcessingPhoto(false);
+    }
   };
 
   const validate = () => {
@@ -210,7 +342,8 @@ export default function AddItemScreen() {
       wearCount: existingItem?.wearCount ?? 0,
       lastWorn: existingItem?.lastWorn,
       imageColor: existingItem?.imageColor ?? theme.accentSoft,
-      imageLabel: media ? "Photo" : (existingItem?.imageLabel ?? "New item"),
+      imageLabel: imageUri ? "Photo" : (existingItem?.imageLabel ?? "New item"),
+      imageUri: imageUri ?? undefined,
       createdAt: existingItem?.createdAt ?? new Date().toISOString(),
       productUrl: draft.productUrl.trim() || undefined,
     };
@@ -294,22 +427,51 @@ export default function AddItemScreen() {
           </AppText>
         )}
         <View style={[styles.preview, { backgroundColor: theme.accentSoft }]}>
-          <AppText tone="accent" variant="title">
-            {media ? "Photo selected" : "No photo yet"}
+          {imageUri ? (
+            <Image
+              source={{ uri: imageUri }}
+              contentFit="contain"
+              style={styles.previewImage}
+            />
+          ) : (
+            <AppText tone="accent" variant="title">
+              No photo yet
+            </AppText>
+          )}
+        </View>
+        <SecondaryButton
+          label={imageUri ? "Change photo" : "Add photo"}
+          onPress={() => setShowPhotoOptions((visible) => !visible)}
+          disabled={isProcessingPhoto}
+        />
+        {showPhotoOptions && (
+          <View style={styles.photoOptions}>
+            <SecondaryButton
+              label="Take a photo"
+              onPress={() => choosePhoto("camera")}
+            />
+            <SecondaryButton
+              label="Choose from album"
+              onPress={() => choosePhoto("library")}
+            />
+          </View>
+        )}
+        {isProcessingPhoto && (
+          <View style={styles.photoStatus}>
+            <ActivityIndicator color={theme.accent} />
+            <AppText tone="secondary">Removing background...</AppText>
+          </View>
+        )}
+        {photoProcessed && (
+          <AppText tone="success">
+            Background removed. This image will be saved with the item.
           </AppText>
-        </View>
-        <View style={styles.entryRow}>
-          <SecondaryButton
-            label="Take a photo"
-            onPress={() => chooseMedia("camera")}
-            loading={isPicking}
-          />
-          <SecondaryButton
-            label="Choose a photo"
-            onPress={() => chooseMedia("library")}
-            loading={isPicking}
-          />
-        </View>
+        )}
+        {photoError && (
+          <AppText tone="error" accessibilityRole="alert">
+            {photoError}
+          </AppText>
+        )}
         <SecondaryButton
           label="Add from a product link"
           onPress={() => router.push("/wardrobe/add-link")}
@@ -434,7 +596,7 @@ export default function AddItemScreen() {
         <PrimaryButton
           label="Save item"
           onPress={save}
-          disabled={!formIsValid || isSaving}
+          disabled={!formIsValid || isSaving || isProcessingPhoto}
           loading={isSaving}
         />
         <SecondaryButton label="Cancel" onPress={() => router.back()} />
@@ -563,8 +725,15 @@ const styles = StyleSheet.create({
     borderRadius: Radius.large,
     alignItems: "center",
     justifyContent: "center",
+    overflow: "hidden",
   },
-  entryRow: { flexDirection: "row", gap: Spacing.three },
+  previewImage: { width: "100%", height: "100%" },
+  photoOptions: { gap: Spacing.two },
+  photoStatus: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.two,
+  },
   linkNote: {
     borderRadius: Radius.medium,
     padding: Spacing.three,

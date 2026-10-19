@@ -25,6 +25,7 @@ export type WardrobeItem = {
   lastWorn?: string;
   imageColor: string;
   imageLabel: string;
+  imageUri?: string;
   productUrl?: string;
   createdAt: string;
   archived?: boolean;

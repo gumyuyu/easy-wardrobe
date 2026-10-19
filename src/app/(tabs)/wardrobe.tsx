@@ -1,4 +1,5 @@
 import { useRouter } from "expo-router";
+import { Image } from "expo-image";
 import { useEffect, useState } from "react";
 import {
     FlatList,
@@ -364,9 +365,17 @@ function WardrobeCard({
       style={[styles.card, { width, backgroundColor: theme.card }]}
     >
       <View style={[styles.image, { backgroundColor: item.imageColor }]}>
-        <AppText style={{ color: "#5A4742" }} variant="title">
-          {item.imageLabel}
-        </AppText>
+        {item.imageUri ? (
+          <Image
+            source={{ uri: item.imageUri }}
+            contentFit="contain"
+            style={StyleSheet.absoluteFill}
+          />
+        ) : (
+          <AppText style={{ color: "#5A4742" }} variant="title">
+            {item.imageLabel}
+          </AppText>
+        )}
       </View>
       <View style={styles.cardCopy}>
         <AppText variant="title" numberOfLines={1}>

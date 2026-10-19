@@ -1,5 +1,5 @@
-import { PlaceholderScreen } from '@/components/placeholder-screen';
+import { Redirect } from "expo-router";
 
 export default function AddItemScreen() {
-  return <PlaceholderScreen title="Add item" description="Item capture will be available here. You can add clothing, shoes, accessories and makeup without sharing body or face photos." />;
+  return <Redirect href="/wardrobe/add" />;
 }

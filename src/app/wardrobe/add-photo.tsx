@@ -1,19 +1,23 @@
+import { Directory, File, Paths } from "expo-file-system";
+import * as ImagePicker from "expo-image-picker";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { fetch } from "expo/fetch";
 import { useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   Button,
   Image,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native";
-import * as ImagePicker from "expo-image-picker";
 
-const BACKEND_URL = "http://192.168.1.108:8000";
-// Replace this with your Windows computer's IPv4 address.
-// Use http://127.0.0.1:8000 only when testing from the computer itself.
+const BACKEND_URL = (
+  process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:8000"
+).replace(/\/+$/, "");
 
 type RemoveBackgroundResponse = {
   mimeType: string;
@@ -21,26 +25,40 @@ type RemoveBackgroundResponse = {
   message: string;
 };
 
-export default function AddPhotoScreen( ) {
-  const [originalImageUri, setOriginalImageUri] = useState<string | null>(
-    null
-  );
+function decodeBase64(base64: string) {
+  const binary = globalThis.atob(base64);
+  const bytes = new Uint8Array(binary.length);
+
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+
+  return bytes;
+}
+
+export default function AddPhotoScreen() {
+  const router = useRouter();
+  const { editId } = useLocalSearchParams<{ editId?: string }>();
+  const [originalImage, setOriginalImage] =
+    useState<ImagePicker.ImagePickerAsset | null>(null);
 
   const [processedImageUri, setProcessedImageUri] = useState<string | null>(
-    null
+    null,
   );
+  const [processedImage, setProcessedImage] =
+    useState<RemoveBackgroundResponse | null>(null);
 
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isSavingImage, setIsSavingImage] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   async function takePhoto() {
-    const permission =
-      await ImagePicker.requestCameraPermissionsAsync();
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
 
     if (!permission.granted) {
       Alert.alert(
         "Permission required",
-        "Camera permission is required to take a photo."
+        "Camera permission is required to take a photo.",
       );
       return;
     }
@@ -53,8 +71,9 @@ export default function AddPhotoScreen( ) {
     });
 
     if (!result.canceled && result.assets.length > 0) {
-      setOriginalImageUri(result.assets[0].uri);
+      setOriginalImage(result.assets[0]);
       setProcessedImageUri(null);
+      setProcessedImage(null);
       setErrorMessage(null);
     }
   }
@@ -68,14 +87,15 @@ export default function AddPhotoScreen( ) {
     });
 
     if (!result.canceled && result.assets.length > 0) {
-      setOriginalImageUri(result.assets[0].uri);
+      setOriginalImage(result.assets[0]);
       setProcessedImageUri(null);
+      setProcessedImage(null);
       setErrorMessage(null);
     }
   }
 
   async function handleRemoveBackground() {
-    if (!originalImageUri) {
+    if (!originalImage) {
       return;
     }
 
@@ -85,11 +105,21 @@ export default function AddPhotoScreen( ) {
 
       const formData = new FormData();
 
-      formData.append("file", {
-        uri: originalImageUri,
-        name: "clothing-photo.jpg",
-        type: "image/jpeg",
-      } as any);
+      if (Platform.OS === "web") {
+        if (!originalImage.file) {
+          throw new Error(
+            "Unable to read the selected image. Please choose it again.",
+          );
+        }
+
+        formData.append(
+          "file",
+          originalImage.file,
+          originalImage.fileName ?? originalImage.file.name,
+        );
+      } else {
+        formData.append("file", new File(originalImage.uri));
+      }
 
       const response = await fetch(
         `${BACKEND_URL}/api/images/remove-background`,
@@ -99,31 +129,94 @@ export default function AddPhotoScreen( ) {
           headers: {
             Accept: "application/json",
           },
-        }
+        },
       );
 
       if (!response.ok) {
         const errorText = await response.text();
-        throw new Error(errorText || "Background removal failed.");
+        let message = errorText;
+
+        try {
+          const errorData: unknown = JSON.parse(errorText);
+          if (
+            typeof errorData === "object" &&
+            errorData !== null &&
+            "detail" in errorData &&
+            typeof errorData.detail === "string"
+          ) {
+            message = errorData.detail;
+          }
+        } catch {
+          // Keep the plain-text response when the server did not return JSON.
+        }
+
+        throw new Error(
+          message || `Background removal failed (${response.status}).`,
+        );
       }
 
-      const data =
-        (await response.json()) as RemoveBackgroundResponse;
+      const data = (await response.json()) as RemoveBackgroundResponse;
 
-      const processedUri =
-        `data:${data.mimeType};base64,${data.imageBase64}`;
+      const processedUri = `data:${data.mimeType};base64,${data.imageBase64}`;
 
+      setProcessedImage(data);
       setProcessedImageUri(processedUri);
     } catch (error) {
       console.error(error);
 
       setErrorMessage(
-        error instanceof Error
-          ? error.message
-          : "Unable to process the image."
+        error instanceof Error ? error.message : "Unable to process the image.",
       );
     } finally {
       setIsProcessing(false);
+    }
+  }
+
+  async function handleUseImage() {
+    if (!processedImage) {
+      return;
+    }
+
+    try {
+      setIsSavingImage(true);
+      let imageUri: string;
+
+      if (Platform.OS === "web") {
+        const imageBlob = new Blob([decodeBase64(processedImage.imageBase64)], {
+          type: processedImage.mimeType,
+        });
+        imageUri = URL.createObjectURL(imageBlob);
+      } else {
+        const imageDirectory = new Directory(Paths.document, "wardrobe-images");
+        if (!imageDirectory.exists) {
+          imageDirectory.create({ intermediates: true });
+        }
+
+        const imageFile = new File(
+          imageDirectory,
+          `wardrobe-${Date.now()}.png`,
+        );
+        imageFile.create();
+        imageFile.write(decodeBase64(processedImage.imageBase64));
+        imageUri = imageFile.uri;
+      }
+
+      router.push({
+        pathname: "/wardrobe/add",
+        params: {
+          imageUri,
+          ...(editId ? { editId } : {}),
+        },
+      });
+    } catch (error) {
+      console.error(error);
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : "Unable to save the processed image.",
+      );
+    } finally {
+      setIsSavingImage(false);
     }
   }
 
@@ -136,26 +229,19 @@ export default function AddPhotoScreen( ) {
         <Button title="Choose Photo" onPress={choosePhoto} />
       </View>
 
-      {originalImageUri && (
+      {originalImage && (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Original Image</Text>
 
-          <Image
-            source={{ uri: originalImageUri }}
-            style={styles.image}
-          />
+          <Image source={{ uri: originalImage.uri }} style={styles.image} />
         </View>
       )}
 
       <View style={styles.processButton}>
         <Button
-          title={
-            isProcessing
-              ? "Removing Background..."
-              : "Remove Background"
-          }
+          title={isProcessing ? "Removing Background..." : "Remove Background"}
           onPress={handleRemoveBackground}
-          disabled={!originalImageUri || isProcessing}
+          disabled={!originalImage || isProcessing}
         />
       </View>
 
@@ -168,15 +254,10 @@ export default function AddPhotoScreen( ) {
 
       {processedImageUri && (
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>
-            Background-Removed Image
-          </Text>
+          <Text style={styles.sectionTitle}>Background-Removed Image</Text>
 
           <View style={styles.transparentPreview}>
-            <Image
-              source={{ uri: processedImageUri }}
-              style={styles.image}
-            />
+            <Image source={{ uri: processedImageUri }} style={styles.image} />
           </View>
 
           <Text style={styles.successText}>
@@ -184,23 +265,14 @@ export default function AddPhotoScreen( ) {
           </Text>
 
           <Button
-            title="Use This Image"
-            onPress={() => {
-              // Later, navigate to the item details form.
-              // Example:
-              // router.push({
-              //   pathname: "/wardrobe/add",
-              //   params: { imageUri: processedImageUri },
-              // });
-              Alert.alert("Image selected", "You can now continue.");
-            }}
+            title={isSavingImage ? "Saving Image..." : "Use This Image"}
+            onPress={handleUseImage}
+            disabled={isSavingImage}
           />
         </View>
       )}
 
-      {errorMessage && (
-        <Text style={styles.errorText}>{errorMessage}</Text>
-      )}
+      {errorMessage && <Text style={styles.errorText}>{errorMessage}</Text>}
     </ScrollView>
   );
 }

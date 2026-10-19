@@ -1,4 +1,5 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { Image } from "expo-image";
 import { useEffect, useState } from "react";
 import { Alert, Pressable, StyleSheet, View } from "react-native";
 
@@ -107,9 +108,17 @@ export default function WardrobeItemDetailsScreen() {
   return (
     <ScreenContainer>
       <View style={[styles.image, { backgroundColor: item.imageColor }]}>
-        <AppText style={{ color: theme.text }} variant="heading">
-          {item.imageLabel}
-        </AppText>
+        {item.imageUri ? (
+          <Image
+            source={{ uri: item.imageUri }}
+            contentFit="contain"
+            style={StyleSheet.absoluteFill}
+          />
+        ) : (
+          <AppText style={{ color: theme.text }} variant="heading">
+            {item.imageLabel}
+          </AppText>
+        )}
       </View>
       <View style={styles.titleBlock}>
         <AppText tone="accent" variant="caption">
@@ -245,6 +254,7 @@ const styles = StyleSheet.create({
     borderRadius: Radius.large,
     alignItems: "center",
     justifyContent: "center",
+    overflow: "hidden",
   },
   titleBlock: { gap: Spacing.one },
   details: {
