@@ -1,21 +1,27 @@
 import { useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { Modal, Pressable, StyleSheet, TextInput, View } from "react-native";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  View,
+} from "react-native";
 
 import {
-    AppText,
-    EmptyState,
-    ErrorState,
-    LoadingState,
-    PrimaryButton,
-    ScreenContainer,
-    SecondaryButton,
+  AppText,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  PrimaryButton,
+  ScreenContainer,
+  SecondaryButton,
 } from "@/components/ui/design-system";
 import { Radius, Spacing } from "@/constants/theme";
 import {
-    getSectionForItem,
-    saveOutfit,
-    type OutfitSection,
+  getSectionForItem,
+  saveOutfit,
+  type OutfitSection,
 } from "@/data/outfit-data";
 import { getWardrobeItems, type WardrobeItem } from "@/data/wardrobe-data";
 import { useTheme } from "@/hooks/use-theme";
@@ -34,7 +40,7 @@ export default function OutfitBuilderScreen() {
   const theme = useTheme();
   const [items, setItems] = useState<WardrobeItem[]>([]);
   const [selected, setSelected] = useState<
-    Partial<Record<OutfitSection, WardrobeItem>>
+    Partial<Record<OutfitSection, WardrobeItem[]>>
   >({});
   const [activeSection, setActiveSection] = useState<OutfitSection | null>(
     null,
@@ -54,26 +60,31 @@ export default function OutfitBuilderScreen() {
       .finally(() => setLoading(false));
   }, []);
 
+  const selectedIds = new Set(
+    Object.values(selected)
+      .flatMap((sectionItems) => sectionItems ?? [])
+      .map((item) => item.id),
+  );
   const activeItems = useMemo(
     () =>
       items.filter(
-        (item) => activeSection && getSectionForItem(item) === activeSection,
+        (item) =>
+          activeSection &&
+          getSectionForItem(item) === activeSection &&
+          !selectedIds.has(item.id),
       ),
-    [activeSection, items],
-  );
-  const selectedIds = new Set(
-    Object.values(selected)
-      .filter(Boolean)
-      .map((item) => item!.id),
+    [activeSection, items, selected],
   );
 
   const save = async () => {
     if (!name.trim()) return setError("Add an outfit name before saving.");
-    const relationships = Object.entries(selected)
-      .filter((entry): entry is [OutfitSection, WardrobeItem] =>
-        Boolean(entry[1]),
-      )
-      .map(([section, item]) => ({ section, itemId: item.id }));
+    const relationships = Object.entries(selected).flatMap(
+      ([section, sectionItems]) =>
+        (sectionItems ?? []).map((item) => ({
+          section: section as OutfitSection,
+          itemId: item.id,
+        })),
+    );
     if (!relationships.length)
       return setError("Select at least one wardrobe item.");
     setSaving(true);
@@ -127,18 +138,170 @@ export default function OutfitBuilderScreen() {
         onChangeText={setName}
         placeholder="e.g. Monday meeting"
       />
-      <Field
+      <SelectField
         label="Occasion"
         value={occasion}
-        onChangeText={setOccasion}
-        placeholder="e.g. Work, dinner"
+        options={["Formal", "Casual", "Smart casual", "Versatile"]}
+        onChange={setOccasion}
+        placeholder="Choose an occasion"
       />
-      <Field
+      <MultiSelectField
         label="Season"
         value={season}
-        onChangeText={setSeason}
-        placeholder="e.g. Autumn"
+        options={["Spring", "Summer", "Autumn", "Winter"]}
+        onChange={setSeason}
+        placeholder="Choose seasons"
       />
+      {sections.map((section) => {
+        const sectionItems = selected[section.key] ?? [];
+        return (
+          <View
+            key={section.key}
+            style={[styles.section, { backgroundColor: theme.surface }]}
+          >
+            <View style={styles.sectionHeader}>
+              <View style={styles.sectionTitleRow}>
+                <AppText variant="title">{section.label}</AppText>
+                <View
+                  style={[
+                    styles.countBadge,
+                    { backgroundColor: theme.accentSoft },
+                  ]}
+                >
+                  <AppText tone="accent" variant="caption">
+                    {sectionItems.length}
+                  </AppText>
+                </View>
+              </View>
+              <SecondaryButton
+                label={
+                  activeSection === section.key ? "Close choices" : "Add items"
+                }
+                onPress={() =>
+                  setActiveSection((current) =>
+                    current === section.key ? null : section.key,
+                  )
+                }
+              />
+            </View>
+            {sectionItems.length > 0 && (
+              <View>
+                {/* <AppText tone="accent" variant="caption">SELECTED</AppText> */}
+                {sectionItems.map((item) => (
+                  <View
+                    key={item.id}
+                    style={[
+                      styles.selectedCard,
+                      { backgroundColor: theme.background },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.swatch,
+                        { backgroundColor: item.imageColor },
+                      ]}
+                    >
+                      <AppText variant="caption">{item.imageLabel}</AppText>
+                    </View>
+                    <View style={styles.selectedCopy}>
+                      <AppText variant="title">{item.name}</AppText>
+                      <AppText tone="secondary" variant="caption">
+                        {item.category} · Worn {item.wearCount} times
+                      </AppText>
+                    </View>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Remove ${item.name}`}
+                      onPress={() =>
+                        setSelected((current) => ({
+                          ...current,
+                          [section.key]: (current[section.key] ?? []).filter(
+                            (entry) => entry.id !== item.id,
+                          ),
+                        }))
+                      }
+                    >
+                      <AppText tone="error" variant="caption">
+                        Remove
+                      </AppText>
+                    </Pressable>
+                  </View>
+                ))}
+              </View>
+            )}
+            {activeSection === section.key && (
+              <View
+                style={[
+                  styles.inlineChoices,
+                  {
+                    borderColor: theme.border,
+                    backgroundColor: theme.backgroundElement,
+                  },
+                ]}
+              >
+                <AppText tone="secondary" variant="caption">
+                  AVAILABLE ITEMS
+                </AppText>
+                {activeItems.length ? (
+                  <ScrollView nestedScrollEnabled style={styles.choicesScroll}>
+                    {activeItems.map((choice) => (
+                      <Pressable
+                        key={choice.id}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Select ${choice.name}`}
+                        onPress={() =>
+                          setSelected((current) => ({
+                            ...current,
+                            [section.key]: [
+                              ...(current[section.key] ?? []),
+                              choice,
+                            ],
+                          }))
+                        }
+                        style={[
+                          styles.option,
+                          {
+                            backgroundColor: theme.surface,
+                            borderColor: theme.border,
+                          },
+                        ]}
+                      >
+                        <View
+                          style={[
+                            styles.swatch,
+                            { backgroundColor: choice.imageColor },
+                          ]}
+                        />
+                        <View style={styles.selectedCopy}>
+                          <AppText variant="title">{choice.name}</AppText>
+                          <AppText tone="secondary" variant="caption">
+                            {choice.category} · {choice.colour}
+                          </AppText>
+                        </View>
+                        <View
+                          style={[
+                            styles.checkbox,
+                            { backgroundColor: theme.accentSoft },
+                          ]}
+                        >
+                          <AppText tone="accent" variant="caption">
+                            +
+                          </AppText>
+                        </View>
+                      </Pressable>
+                    ))}
+                  </ScrollView>
+                ) : (
+                  <EmptyState
+                    title="No matching pieces"
+                    description="Add another wardrobe item before building this outfit."
+                  />
+                )}
+              </View>
+            )}
+          </View>
+        );
+      })}
       <Field
         label="Notes"
         value={notes}
@@ -146,56 +309,6 @@ export default function OutfitBuilderScreen() {
         multiline
         placeholder="A thought about this look"
       />
-      {sections.map((section) => {
-        const item = selected[section.key];
-        return (
-          <View
-            key={section.key}
-            style={[styles.section, { backgroundColor: theme.surface }]}
-          >
-            <View style={styles.sectionHeader}>
-              <AppText variant="title">{section.label}</AppText>
-              <SecondaryButton
-                label={item ? "Change item" : "Add item"}
-                onPress={() => setActiveSection(section.key)}
-              />
-            </View>
-            {item ? (
-              <View style={styles.selectedCard}>
-                <View
-                  style={[styles.swatch, { backgroundColor: item.imageColor }]}
-                >
-                  <AppText variant="caption">{item.imageLabel}</AppText>
-                </View>
-                <View style={styles.selectedCopy}>
-                  <AppText variant="title">{item.name}</AppText>
-                  <AppText tone="secondary" variant="caption">
-                    {item.category} · Worn {item.wearCount} times
-                  </AppText>
-                </View>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Remove ${item.name}`}
-                  onPress={() =>
-                    setSelected((current) => ({
-                      ...current,
-                      [section.key]: undefined,
-                    }))
-                  }
-                >
-                  <AppText tone="error" variant="caption">
-                    Remove
-                  </AppText>
-                </Pressable>
-              </View>
-            ) : (
-              <AppText tone="secondary" variant="caption">
-                No item selected yet.
-              </AppText>
-            )}
-          </View>
-        );
-      })}
       {error && (
         <AppText tone="error" accessibilityRole="alert">
           {error}
@@ -208,74 +321,124 @@ export default function OutfitBuilderScreen() {
         loading={saving}
       />
       <SecondaryButton label="Cancel" onPress={() => router.back()} />
-      <Modal
-        visible={activeSection !== null}
-        animationType="slide"
-        onRequestClose={() => setActiveSection(null)}
+    </ScreenContainer>
+  );
+}
+
+function SelectField({
+  label,
+  value,
+  options,
+  onChange,
+  placeholder,
+}: {
+  label: string;
+  value: string;
+  options: string[];
+  onChange: (value: string) => void;
+  placeholder: string;
+}) {
+  const theme = useTheme();
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <View style={styles.field}>
+      <AppText variant="bodyMedium">{label}</AppText>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        onPress={() => setExpanded((current) => !current)}
+        style={[
+          styles.dropdownTrigger,
+          { backgroundColor: theme.surface, borderColor: theme.border },
+        ]}
       >
-        <View style={[styles.modal, { backgroundColor: theme.background }]}>
-          <AppText variant="heading">
-            Choose{" "}
-            {sections
-              .find((section) => section.key === activeSection)
-              ?.label.toLowerCase()}
-          </AppText>
-          <AppText tone="secondary">
-            Select one item. Choosing again replaces the current selection.
-          </AppText>
-          {activeItems.length ? (
-            activeItems.map((item) => (
+        <AppText tone={value ? "primary" : "muted"}>
+          {value || placeholder}
+        </AppText>
+        <AppText tone="secondary">{expanded ? "▲" : "▼"}</AppText>
+      </Pressable>
+      {expanded && (
+        <View
+          style={[
+            styles.dropdownList,
+            { backgroundColor: theme.surface, borderColor: theme.border },
+          ]}
+        >
+          <ScrollView nestedScrollEnabled style={styles.dropdownScroll}>
+            {options.map((option) => (
               <Pressable
-                key={item.id}
-                disabled={
-                  selectedIds.has(item.id) &&
-                  selected[activeSection!]?.id !== item.id
-                }
-                accessibilityRole="button"
-                accessibilityLabel={`Select ${item.name}`}
+                key={option}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: value === option }}
                 onPress={() => {
-                  setSelected((current) => ({
-                    ...current,
-                    [activeSection!]: item,
-                  }));
-                  setActiveSection(null);
+                  onChange(option);
+                  setExpanded(false);
                 }}
                 style={[
-                  styles.option,
-                  {
-                    backgroundColor: theme.surface,
-                    opacity:
-                      selectedIds.has(item.id) &&
-                      selected[activeSection!]?.id !== item.id
-                        ? 0.45
-                        : 1,
-                  },
+                  styles.dropdownOption,
+                  value === option && { backgroundColor: theme.accentSoft },
                 ]}
               >
-                <View
-                  style={[styles.swatch, { backgroundColor: item.imageColor }]}
-                />
-                <View>
-                  <AppText variant="title">{item.name}</AppText>
-                  <AppText tone="secondary" variant="caption">
-                    {item.category} · {item.colour}
-                  </AppText>
-                </View>
+                <AppText tone={value === option ? "accent" : "primary"}>
+                  {option}
+                </AppText>
               </Pressable>
-            ))
-          ) : (
-            <EmptyState
-              title="No matching pieces"
-              description="Add another wardrobe item before building this outfit."
-            />
-          )}
-          <SecondaryButton
-            label="Close"
-            onPress={() => setActiveSection(null)}
-          />
+            ))}
+          </ScrollView>
         </View>
-      </Modal>
-    </ScreenContainer>
+      )}
+    </View>
+  );
+}
+
+function MultiSelectField({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: string[];
+  onChange: (value: string) => void;
+  placeholder?: string;
+}) {
+  const selected = value ? value.split(", ").filter(Boolean) : [];
+  const toggle = (option: string) => {
+    const next = selected.includes(option)
+      ? selected.filter((item) => item !== option)
+      : [...selected, option];
+    onChange(next.join(", "));
+  };
+  return (
+    <View style={styles.field}>
+      <AppText variant="bodyMedium">{label}</AppText>
+      <View style={styles.seasonGrid}>
+        {options.map((option) => {
+          const checked = selected.includes(option);
+          return (
+            <Pressable
+              key={option}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked }}
+              onPress={() => toggle(option)}
+              style={styles.multiOption}
+            >
+              <View
+                style={[styles.checkbox, checked && styles.checkboxChecked]}
+              >
+                {checked && (
+                  <AppText tone="accent" variant="caption">
+                    ✓
+                  </AppText>
+                )}
+              </View>
+              <AppText variant="caption">{option}</AppText>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
   );
 }
 
@@ -346,6 +509,25 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: Spacing.three,
+    borderRadius: Radius.medium,
+    padding: Spacing.two,
+  },
+  selectedGroup: {
+    borderRadius: Radius.medium,
+    padding: Spacing.two,
+    gap: Spacing.two,
+  },
+  sectionTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.two,
+  },
+  countBadge: {
+    minWidth: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
   },
   selectedCopy: { flex: 1, gap: Spacing.one },
   swatch: {
@@ -369,4 +551,55 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: Spacing.three,
   },
+  dropdownTrigger: {
+    minHeight: 50,
+    borderWidth: 1,
+    borderRadius: Radius.medium,
+    paddingHorizontal: Spacing.four,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  dropdownList: {
+    borderWidth: 1,
+    borderRadius: Radius.medium,
+    overflow: "hidden",
+    maxHeight: 220,
+  },
+  dropdownScroll: { maxHeight: 220 },
+  dropdownOption: {
+    minHeight: 50,
+    paddingHorizontal: Spacing.four,
+    justifyContent: "center",
+  },
+  seasonGrid: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: Spacing.one,
+  },
+  multiOption: {
+    minHeight: 44,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.one,
+    flex: 1,
+  },
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: "#7A746B",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  checkboxChecked: { backgroundColor: "#E8E1D4", borderColor: "#5B554E" },
+  inlineChoices: {
+    borderWidth: 1,
+    borderRadius: Radius.medium,
+    padding: Spacing.three,
+    gap: Spacing.two,
+  },
+  choicesScroll: { maxHeight: 240 },
 });

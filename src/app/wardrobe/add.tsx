@@ -1,37 +1,38 @@
-import { useLocalSearchParams, useRouter } from "expo-router";
-import { Image } from "expo-image";
+import DateTimePicker from "@react-native-community/datetimepicker";
 import { Directory, File, Paths } from "expo-file-system";
-import { fetch } from "expo/fetch";
+import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { fetch } from "expo/fetch";
 import { useEffect, useState } from "react";
 import {
-    ActivityIndicator,
-    Alert,
-    KeyboardAvoidingView,
-    Platform,
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Switch,
-    TextInput,
-    View,
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  TextInput,
+  View,
 } from "react-native";
 
 import {
-    AppText,
-    ErrorState,
-    LoadingState,
-    PrimaryButton,
-    ScreenContainer,
-    SecondaryButton,
+  AppText,
+  ErrorState,
+  LoadingState,
+  PrimaryButton,
+  ScreenContainer,
+  SecondaryButton,
 } from "@/components/ui/design-system";
 import { Radius, Spacing } from "@/constants/theme";
 import {
-    addWardrobeItem,
-    getWardrobeItem,
-    updateWardrobeItem,
-    type WardrobeItem,
-    type WardrobeMainType,
+  addWardrobeItem,
+  getWardrobeItem,
+  updateWardrobeItem,
+  type WardrobeItem,
+  type WardrobeMainType,
 } from "@/data/wardrobe-data";
 import { useTheme } from "@/hooks/use-theme";
 
@@ -66,6 +67,13 @@ type Draft = {
   productUrl: string;
 };
 
+const formatDate = (date: Date) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+
 const initialDraft: Draft = {
   name: "",
   mainType: "",
@@ -78,7 +86,7 @@ const initialDraft: Draft = {
   tags: "",
   price: "",
   currency: "HKD",
-  purchaseDate: "",
+  purchaseDate: formatDate(new Date()),
   openedDate: "",
   manufacturerExpiryDate: "",
   periodAfterOpening: "",
@@ -105,7 +113,7 @@ export default function AddItemScreen() {
     {},
   );
   const [imageUri, setImageUri] = useState<string | null>(
-    params.imageUri ?? null
+    params.imageUri ?? null,
   );
   const [showPhotoOptions, setShowPhotoOptions] = useState(false);
   const [isProcessingPhoto, setIsProcessingPhoto] = useState(false);
@@ -116,6 +124,7 @@ export default function AddItemScreen() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [existingItem, setExistingItem] = useState<WardrobeItem | null>(null);
   const [isLoadingItem, setIsLoadingItem] = useState(Boolean(params.editId));
+  const [showPurchaseDatePicker, setShowPurchaseDatePicker] = useState(false);
 
   useEffect(() => {
     if (!params.editId) {
@@ -176,7 +185,7 @@ export default function AddItemScreen() {
         if (!permission.granted) {
           Alert.alert(
             "Permission required",
-            "Camera permission is required to take a photo."
+            "Camera permission is required to take a photo.",
           );
           return;
         }
@@ -206,7 +215,9 @@ export default function AddItemScreen() {
 
       if (Platform.OS === "web") {
         if (!asset.file) {
-          throw new Error("Unable to read the selected image. Please choose it again.");
+          throw new Error(
+            "Unable to read the selected image. Please choose it again.",
+          );
         }
 
         formData.append("file", asset.file, asset.fileName ?? asset.file.name);
@@ -220,7 +231,7 @@ export default function AddItemScreen() {
           method: "POST",
           body: formData,
           headers: { Accept: "application/json" },
-        }
+        },
       );
 
       if (!response.ok) {
@@ -242,29 +253,25 @@ export default function AddItemScreen() {
         }
 
         throw new Error(
-          message || `Background removal failed (${response.status}).`
+          message || `Background removal failed (${response.status}).`,
         );
       }
 
-      const processed =
-        (await response.json()) as RemoveBackgroundResponse;
+      const processed = (await response.json()) as RemoveBackgroundResponse;
 
       if (Platform.OS === "web") {
         setImageUri(
-          `data:${processed.mimeType};base64,${processed.imageBase64}`
+          `data:${processed.mimeType};base64,${processed.imageBase64}`,
         );
       } else {
-        const imageDirectory = new Directory(
-          Paths.document,
-          "wardrobe-images"
-        );
+        const imageDirectory = new Directory(Paths.document, "wardrobe-images");
         if (!imageDirectory.exists) {
           imageDirectory.create({ intermediates: true });
         }
 
         const imageFile = new File(
           imageDirectory,
-          `wardrobe-${Date.now()}.png`
+          `wardrobe-${Date.now()}.png`,
         );
         imageFile.create();
         imageFile.write(processed.imageBase64, { encoding: "base64" });
@@ -277,7 +284,7 @@ export default function AddItemScreen() {
       setPhotoError(
         error instanceof Error
           ? error.message
-          : "Unable to process the selected photo."
+          : "Unable to process the selected photo.",
       );
     } finally {
       setIsProcessingPhoto(false);
@@ -429,7 +436,7 @@ export default function AddItemScreen() {
         <View style={[styles.preview, { backgroundColor: theme.accentSoft }]}>
           {imageUri ? (
             <Image
-              source={{ uri: imageUri }}
+               source={{ uri: imageUri }}
               contentFit="contain"
               style={styles.previewImage}
             />
@@ -439,34 +446,34 @@ export default function AddItemScreen() {
             </AppText>
           )}
         </View>
-        <SecondaryButton
+        {/* <SecondaryButton
           label={imageUri ? "Change photo" : "Add photo"}
           onPress={() => setShowPhotoOptions((visible) => !visible)}
           disabled={isProcessingPhoto}
-        />
-        {showPhotoOptions && (
-          <View style={styles.photoOptions}>
-            <SecondaryButton
-              label="Take a photo"
-              onPress={() => choosePhoto("camera")}
-            />
-            <SecondaryButton
-              label="Choose from album"
-              onPress={() => choosePhoto("library")}
-            />
-          </View>
-        )}
+        /> */}
+        {/* {showPhotoOptions && ( */}
+        <View style={styles.photoOptions}>
+          <SecondaryButton
+            label="Take a photo"
+            onPress={() => choosePhoto("camera")}
+          />
+          <SecondaryButton
+            label="Choose from album"
+            onPress={() => choosePhoto("library")}
+          />
+        </View>
+        {/* )} */}
         {isProcessingPhoto && (
           <View style={styles.photoStatus}>
             <ActivityIndicator color={theme.accent} />
             <AppText tone="secondary">Removing background...</AppText>
           </View>
         )}
-        {photoProcessed && (
+        {/* {photoProcessed && (
           <AppText tone="success">
             Background removed. This image will be saved with the item.
           </AppText>
-        )}
+        )} */}
         {photoError && (
           <AppText tone="error" accessibilityRole="alert">
             {photoError}
@@ -497,40 +504,37 @@ export default function AddItemScreen() {
           onSelect={(value) => update("mainType", value as WardrobeMainType)}
           error={errors.mainType}
         />
-        <Field
+        <SelectField
           label="Category"
           value={draft.category}
-          onChangeText={(value) => update("category", value)}
+          options={["Shirt", "Dress", "Pants", "Skirt", "Jacket", "Accessories"]}
+          onChange={(value) => {
+            update("category", value);
+            update("subcategory", value);
+          }}
           error={errors.category}
           required
-          placeholder="e.g. Tops, Sneakers, Lips"
-        />
-        <Field
-          label="Subcategory (optional)"
-          value={draft.subcategory}
-          onChangeText={(value) => update("subcategory", value)}
+          placeholder="Choose a category"
         />
         <Field
           label="Brand"
           value={draft.brand}
           onChangeText={(value) => update("brand", value)}
         />
-        <Field
-          label="Colour"
+        <ColourField
           value={draft.colour}
-          onChangeText={(value) => update("colour", value)}
+          onChange={(value) => update("colour", value)}
         />
-        <Field
-          label="Season"
+        <SeasonField
           value={draft.season}
-          onChangeText={(value) => update("season", value)}
-          placeholder="e.g. Summer or All year"
+          onChange={(value) => update("season", value)}
         />
-        <Field
+        <SelectField
           label="Occasion"
           value={draft.occasion}
-          onChangeText={(value) => update("occasion", value)}
-          placeholder="e.g. Work or Casual"
+          options={["Formal", "Casual", "Smart casual", "Versatile"]}
+          onChange={(value) => update("occasion", value)}
+          placeholder="Choose an occasion"
         />
         <Field
           label="Tags"
@@ -551,12 +555,41 @@ export default function AddItemScreen() {
             onChangeText={(value) => update("currency", value)}
           />
         </View>
-        <Field
-          label="Purchase date"
-          value={draft.purchaseDate}
-          onChangeText={(value) => update("purchaseDate", value)}
-          placeholder="YYYY-MM-DD"
-        />
+        <View style={styles.field}>
+          <AppText variant="bodyMedium">Purchase date</AppText>
+          {Platform.OS === "web" ? (
+            <TextInput
+              value={draft.purchaseDate}
+              onChangeText={(value) => update("purchaseDate", value)}
+              placeholder="YYYY-MM-DD"
+              accessibilityLabel="Purchase date"
+              style={[styles.input, { color: theme.text, backgroundColor: theme.surface, borderColor: theme.border }]}
+            />
+          ) : (
+            <>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Choose purchase date"
+                onPress={() => setShowPurchaseDatePicker(true)}
+                style={[styles.input, styles.dateButton, { backgroundColor: theme.surface, borderColor: theme.border }]}
+              >
+                <AppText>{draft.purchaseDate}</AppText>
+              </Pressable>
+              {showPurchaseDatePicker && (
+                <DateTimePicker
+                  value={draft.purchaseDate ? new Date(`${draft.purchaseDate}T12:00:00`) : new Date()}
+                  mode="date"
+                  display={Platform.OS === "ios" ? "spinner" : "default"}
+                  maximumDate={new Date()}
+                  onChange={(_, selectedDate) => {
+                    setShowPurchaseDatePicker(Platform.OS === "ios");
+                    if (selectedDate) update("purchaseDate", formatDate(selectedDate));
+                  }}
+                />
+              )}
+            </>
+          )}
+        </View>
         {draft.mainType === "makeup" && (
           <View style={styles.makeupFields}>
             <Field
@@ -658,6 +691,133 @@ function Field({
   );
 }
 
+function SelectField({
+  label,
+  value,
+  options,
+  onChange,
+  error,
+  required = false,
+  placeholder,
+}: {
+  label: string;
+  value: string;
+  options: string[];
+  onChange: (value: string) => void;
+  error?: string;
+  required?: boolean;
+  placeholder?: string;
+}) {
+  const theme = useTheme();
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <View style={styles.field}>
+      <AppText variant="bodyMedium">
+        {label}{required ? " *" : ""}
+      </AppText>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ expanded }}
+        onPress={() => setExpanded((current) => !current)}
+        style={[styles.dropdownTrigger, { backgroundColor: theme.surface, borderColor: error ? theme.error : theme.border }]}
+      >
+        <AppText tone={value ? "primary" : "muted"}>{value || placeholder}</AppText>
+        <AppText tone="secondary">{expanded ? "▲" : "▼"}</AppText>
+      </Pressable>
+      {expanded && (
+        <View style={[styles.dropdownList, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <ScrollView nestedScrollEnabled style={styles.dropdownScroll}>
+            {options.map((option) => (
+              <Pressable
+                key={option}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: value === option }}
+                onPress={() => { onChange(option); setExpanded(false); }}
+                style={[styles.dropdownOption, value === option && { backgroundColor: theme.accentSoft }]}
+              >
+                <AppText tone={value === option ? "accent" : "primary"}>{option}</AppText>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
+      )}
+      {error && <AppText tone="error" variant="caption" accessibilityRole="alert">{error}</AppText>}
+    </View>
+  );
+}
+
+function ColourField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const theme = useTheme();
+  const [expanded, setExpanded] = useState(false);
+  const colours = ["Black", "White", "Grey", "Brown", "Beige", "Red", "Pink", "Orange", "Yellow", "Green", "Blue", "Purple"];
+  return (
+    <View style={styles.field}>
+      <AppText variant="bodyMedium">Colour</AppText>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        onPress={() => setExpanded((current) => !current)}
+        style={[styles.dropdownTrigger, { backgroundColor: theme.surface, borderColor: theme.border }]}
+      >
+        <AppText tone={value && colours.includes(value) ? "primary" : "muted"}>{colours.includes(value) ? value : "Choose a colour"}</AppText>
+        <AppText tone="secondary">{expanded ? "▲" : "▼"}</AppText>
+      </Pressable>
+      {expanded && (
+        <View style={[styles.dropdownList, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <ScrollView nestedScrollEnabled style={styles.dropdownScroll}>
+            {colours.map((colour) => (
+              <Pressable
+                key={colour}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: value === colour }}
+                onPress={() => { onChange(colour); setExpanded(false); }}
+                style={[styles.dropdownOption, value === colour && { backgroundColor: theme.accentSoft }]}
+              >
+                <AppText tone={value === colour ? "accent" : "primary"}>{colour}</AppText>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
+      )}
+      <Field label="Custom colour (optional)" value={value && !colours.includes(value) ? value : ""} onChangeText={onChange} placeholder="Enter a custom colour" />
+    </View>
+  );
+}
+
+function SeasonField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const seasons = ["Spring", "Summer", "Autumn", "Winter"];
+  const selected = value ? value.split(", ").filter(Boolean) : [];
+  const toggle = (season: string) => {
+    const next = selected.includes(season)
+      ? selected.filter((item) => item !== season)
+      : [...selected, season];
+    onChange(next.join(", "));
+  };
+  return (
+    <View style={styles.field}>
+      <AppText variant="bodyMedium">Season</AppText>
+      <View style={styles.seasonGrid}>
+        {seasons.map((season) => {
+          const checked = selected.includes(season);
+          return (
+            <Pressable
+              key={season}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked }}
+              onPress={() => toggle(season)}
+              style={styles.checkboxRow}
+            >
+              <View style={[styles.checkbox, checked && styles.checkboxChecked]}>{checked ? <AppText tone="accent" variant="caption">✓</AppText> : null}</View>
+              <AppText>{season}</AppText>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
 function ChipGroup({
   label,
   options,
@@ -752,6 +912,36 @@ const styles = StyleSheet.create({
     paddingTop: Spacing.three,
     textAlignVertical: "top",
   },
+  dropdownTrigger: {
+    minHeight: 50,
+    borderWidth: 1,
+    borderRadius: Radius.medium,
+    paddingHorizontal: Spacing.four,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  dropdownList: {
+    borderWidth: 1,
+    borderRadius: Radius.medium,
+    overflow: "hidden",
+    maxHeight: 220,
+  },
+  dropdownScroll: { maxHeight: 220 },
+  dropdownOption: { minHeight: 50, paddingHorizontal: Spacing.four, justifyContent: "center" },
+  dateButton: { justifyContent: "center" },
+  seasonGrid: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: Spacing.two },
+  checkboxRow: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: Spacing.one, flex: 1 },
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: "#7A746B",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  checkboxChecked: { borderColor: "#5B554E", backgroundColor: "#E8E1D4" },
   inlineFields: { flexDirection: "row", gap: Spacing.three },
   makeupFields: { gap: Spacing.four },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: Spacing.two },
