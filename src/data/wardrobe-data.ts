@@ -1,3 +1,5 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
 export type WardrobeCategory = "Clothing" | "Footwear" | "Makeup";
 export type WardrobeMainType = "clothing" | "footwear" | "makeup";
 export type WardrobeSort = "recent" | "most-worn" | "least-worn" | "price";
@@ -31,7 +33,7 @@ export type WardrobeItem = {
   archived?: boolean;
 };
 
-export const wardrobeItems: WardrobeItem[] = [
+const initialWardrobeItems: WardrobeItem[] = [
   {
     id: "everyday-knit",
     name: "Everyday knit",
@@ -113,47 +115,80 @@ export const wardrobeItems: WardrobeItem[] = [
   },
 ];
 
+const storageKey = "easy-wardrobe.items.v1";
+
+async function loadItems(): Promise<WardrobeItem[]> {
+  const serializedItems = await AsyncStorage.getItem(storageKey);
+  if (!serializedItems) return initialWardrobeItems.map((item) => ({ ...item }));
+
+  try {
+    return JSON.parse(serializedItems) as WardrobeItem[];
+  } catch {
+    return initialWardrobeItems.map((item) => ({ ...item }));
+  }
+}
+
+async function saveItems(items: WardrobeItem[]): Promise<void> {
+  await AsyncStorage.setItem(storageKey, JSON.stringify(items));
+}
+
 export async function getWardrobeItems(): Promise<WardrobeItem[]> {
-  return wardrobeItems.filter((item) => !item.archived);
+  const items = await loadItems();
+  return items.filter((item) => !item.archived);
 }
 
 export async function addWardrobeItem(item: WardrobeItem): Promise<void> {
-  wardrobeItems.unshift(item);
+  const items = await loadItems();
+  items.unshift(item);
+  await saveItems(items);
 }
 
 export async function getWardrobeItem(
   id: string,
 ): Promise<WardrobeItem | undefined> {
-  return wardrobeItems.find((item) => item.id === id && !item.archived);
+  const items = await loadItems();
+  const item = items.find((entry) => entry.id === id);
+  return item?.archived ? undefined : item;
 }
 
 export async function updateWardrobeItem(
   id: string,
   updates: Partial<WardrobeItem>,
 ): Promise<WardrobeItem> {
-  const item = wardrobeItems.find((entry) => entry.id === id);
+  const items = await loadItems();
+  const index = items.findIndex((entry) => entry.id === id);
+  const item = items[index];
   if (!item) throw new Error("Wardrobe item not found");
-  Object.assign(item, updates);
-  return item;
+
+  const updatedItem = { ...item, ...updates, id: item.id };
+  items[index] = updatedItem;
+  await saveItems(items);
+  return updatedItem;
 }
 
 export async function archiveWardrobeItem(id: string): Promise<void> {
-  const item = wardrobeItems.find((entry) => entry.id === id);
-  if (!item) throw new Error("Wardrobe item not found");
-  item.archived = true;
+  await updateWardrobeItem(id, { archived: true });
 }
 
 export async function recordWardrobeItemWorn(
   id: string,
   date = new Date().toISOString(),
 ): Promise<WardrobeItem> {
-  const item = wardrobeItems.find((entry) => entry.id === id);
+  const items = await loadItems();
+  const index = items.findIndex((entry) => entry.id === id);
+  const item = items[index];
   if (!item) throw new Error("Wardrobe item not found");
-  item.wearCount += 1;
-  item.lastWorn = date;
-  return item;
+
+  const updatedItem = {
+    ...item,
+    wearCount: item.wearCount + 1,
+    lastWorn: date,
+  };
+  items[index] = updatedItem;
+  await saveItems(items);
+  return updatedItem;
 }
 
 export async function clearWardrobeItems(): Promise<void> {
-  wardrobeItems.splice(0, wardrobeItems.length);
+  await saveItems([]);
 }

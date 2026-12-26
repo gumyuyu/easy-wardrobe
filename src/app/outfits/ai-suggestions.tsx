@@ -47,6 +47,9 @@ export default function AiSuggestionsScreen() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [rejected, setRejected] = useState<string[]>([]);
+  const [selectedSuggestionId, setSelectedSuggestionId] = useState<string | null>(
+    null,
+  );
   const [savingSuggestion, setSavingSuggestion] = useState<string | null>(null);
 
   const toggle = (
@@ -109,6 +112,7 @@ export default function AiSuggestionsScreen() {
         .filter((suggestion) => !rejected.includes(suggestion.id))
         .slice(0, 3);
       setSuggestions(usableSuggestions);
+      setSelectedSuggestionId(usableSuggestions[0]?.id ?? null);
       if (!usableSuggestions.length)
         setError(
           "No suitable suggestions were returned. Try adjusting the context.",
@@ -233,13 +237,20 @@ export default function AiSuggestionsScreen() {
             key={suggestion.id}
             suggestion={suggestion}
             items={items}
+            selected={selectedSuggestionId === suggestion.id}
+            onSelect={() => setSelectedSuggestionId(suggestion.id)}
             onSave={() => saveSuggestion(suggestion)}
             saving={savingSuggestion === suggestion.id}
             onReject={() => {
               setRejected((current) => [...current, suggestion.id]);
-              setSuggestions((current) =>
-                current.filter((entry) => entry.id !== suggestion.id),
-              );
+              setSuggestions((current) => {
+                const remaining = current.filter(
+                  (entry) => entry.id !== suggestion.id,
+                );
+                if (selectedSuggestionId === suggestion.id)
+                  setSelectedSuggestionId(remaining[0]?.id ?? null);
+                return remaining;
+              });
             }}
           />
         ))}
@@ -355,12 +366,16 @@ function ChipGroup({
 function SuggestionCard({
   suggestion,
   items,
+  selected,
+  onSelect,
   onSave,
   saving,
   onReject,
 }: {
   suggestion: OutfitSuggestion;
   items: WardrobeItem[];
+  selected: boolean;
+  onSelect: () => void;
   onSave: () => void;
   saving: boolean;
   onReject: () => void;
@@ -370,7 +385,15 @@ function SuggestionCard({
     suggestion.itemIds.includes(item.id),
   );
   return (
-    <View style={[styles.suggestion, { backgroundColor: theme.surface }]}>
+    <View
+      style={[
+        styles.suggestion,
+        {
+          backgroundColor: theme.surface,
+          borderColor: selected ? theme.accent : theme.border,
+        },
+      ]}
+    >
       <View style={styles.previewRow}>
         {selectedItems.map((item) => (
           <View
@@ -381,7 +404,14 @@ function SuggestionCard({
           </View>
         ))}
       </View>
-      <AppText variant="title">A considered combination</AppText>
+      <View style={styles.suggestionHeader}>
+        <AppText variant="title">A considered combination</AppText>
+        {selected && (
+          <AppText tone="accent" variant="caption">
+            SELECTED
+          </AppText>
+        )}
+      </View>
       {selectedItems.map((item) => (
         <AppText key={item.id} tone="secondary" variant="caption">
           {item.name}
@@ -392,10 +422,16 @@ function SuggestionCard({
         {suggestion.confidenceNote}
       </AppText>
       <View style={styles.actions}>
-        <PrimaryButton
-          label="Save as outfit"
-          onPress={onSave}
+        <SecondaryButton
+          label={selected ? "Selected look" : "Select this look"}
+          onPress={onSelect}
           disabled={saving}
+          accessibilityState={{ selected }}
+        />
+        <PrimaryButton
+          label="Save selected outfit"
+          onPress={onSave}
+          disabled={!selected || saving}
           loading={saving}
         />
         <SecondaryButton label="Reject" onPress={onReject} disabled={saving} />
@@ -431,6 +467,13 @@ const styles = StyleSheet.create({
   suggestion: {
     borderRadius: Radius.large,
     padding: Spacing.four,
+    gap: Spacing.two,
+    borderWidth: 2,
+  },
+  suggestionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     gap: Spacing.two,
   },
   previewRow: { flexDirection: "row", gap: Spacing.two },

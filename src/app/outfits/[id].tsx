@@ -1,38 +1,70 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { Image } from "expo-image";
 import { useEffect, useState } from "react";
+import { StyleSheet, View } from "react-native";
 
 import {
-    AppText,
-    ErrorState,
-    LoadingState,
-    ScreenContainer,
-    SecondaryButton,
+  AppText,
+  ErrorState,
+  LoadingState,
+  PrimaryButton,
+  ScreenContainer,
+  SecondaryButton,
 } from "@/components/ui/design-system";
-import { getOutfit, type Outfit } from "@/data/outfit-data";
+import { Radius, Spacing } from "@/constants/theme";
+import {
+  getOutfit,
+  getOutfitRelationships,
+  type Outfit,
+} from "@/data/outfit-data";
+import { getWardrobeItem, type WardrobeItem } from "@/data/wardrobe-data";
+import { useTheme } from "@/hooks/use-theme";
 
 export default function OutfitDetailsScreen() {
   const router = useRouter();
+  const theme = useTheme();
   const { id } = useLocalSearchParams<{ id?: string }>();
   const [outfit, setOutfit] = useState<Outfit | null>(null);
+  const [items, setItems] = useState<WardrobeItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
   useEffect(() => {
-    if (id)
-      getOutfit(id)
-        .then((value) => setOutfit(value ?? null))
-        .finally(() => setLoading(false));
-    else setLoading(false);
+    if (!id) {
+      setError("This outfit link is missing an outfit ID.");
+      setLoading(false);
+      return;
+    }
+
+    Promise.all([getOutfit(id), getOutfitRelationships(id)])
+      .then(async ([loadedOutfit, relationships]) => {
+        if (!loadedOutfit) {
+          setError("This outfit could not be found.");
+          return;
+        }
+
+        const loadedItems = await Promise.all(
+          relationships.map((relationship) => getWardrobeItem(relationship.itemId)),
+        );
+        setOutfit(loadedOutfit);
+        setItems(loadedItems.filter((item): item is WardrobeItem => Boolean(item)));
+      })
+      .catch(() => setError("We could not load this outfit."))
+      .finally(() => setLoading(false));
   }, [id]);
+
   if (loading)
     return (
       <ScreenContainer scrollable={false}>
         <LoadingState label="Loading outfit..." />
       </ScreenContainer>
     );
-  if (!outfit)
+
+  if (error || !outfit)
     return (
       <ScreenContainer scrollable={false}>
         <ErrorState
-          description="This outfit could not be found."
+          description={error ?? "This outfit could not be found."}
           action={
             <SecondaryButton
               label="Back to outfits"
@@ -42,15 +74,97 @@ export default function OutfitDetailsScreen() {
         />
       </ScreenContainer>
     );
+
   return (
     <ScreenContainer>
+      <AppText tone="accent" variant="caption">
+        SAVED OUTFIT
+      </AppText>
       <AppText variant="display">{outfit.name}</AppText>
       <AppText tone="secondary">
         {outfit.occasion} · {outfit.season}
       </AppText>
-      <AppText>{outfit.notes || "No notes added."}</AppText>
-      <AppText tone="secondary">{outfit.itemIds.length} wardrobe items</AppText>
-      <SecondaryButton label="Back to outfits" onPress={() => router.back()} />
+      <View style={[styles.summary, { backgroundColor: theme.surface }]}>
+        <AppText tone="secondary" variant="caption">
+          {items.length} {items.length === 1 ? "wardrobe item" : "wardrobe items"}
+        </AppText>
+        <AppText>{outfit.notes || "No notes added."}</AppText>
+      </View>
+      <View style={styles.itemList}>
+        {items.length ? (
+          items.map((item) => <OutfitItem key={item.id} item={item} />)
+        ) : (
+          <View style={[styles.missingItems, { backgroundColor: theme.warningSoft }]}>
+            <AppText variant="title">Some pieces are no longer active</AppText>
+            <AppText tone="secondary">
+              Archived wardrobe items are hidden from this saved outfit.
+            </AppText>
+          </View>
+        )}
+      </View>
+      <PrimaryButton
+        label="Create another outfit"
+        onPress={() => router.push("/outfits/builder")}
+      />
+      <SecondaryButton
+        label="Back to outfits"
+        onPress={() => router.replace("/(tabs)/outfits")}
+      />
     </ScreenContainer>
   );
 }
+
+function OutfitItem({ item }: { item: WardrobeItem }) {
+  const theme = useTheme();
+  return (
+    <View style={[styles.itemCard, { backgroundColor: theme.surface }]}>
+      <View style={[styles.swatch, { backgroundColor: item.imageColor }]}>
+        {item.imageUri ? (
+          <Image
+            source={{ uri: item.imageUri }}
+            contentFit="contain"
+            style={StyleSheet.absoluteFill}
+          />
+        ) : (
+          <AppText variant="caption">{item.imageLabel}</AppText>
+        )}
+      </View>
+      <View style={styles.itemCopy}>
+        <AppText variant="title">{item.name}</AppText>
+        <AppText tone="secondary" variant="caption">
+          {item.category} · {item.colour}
+        </AppText>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  summary: {
+    borderRadius: Radius.large,
+    padding: Spacing.four,
+    gap: Spacing.two,
+  },
+  itemList: { gap: Spacing.three },
+  itemCard: {
+    borderRadius: Radius.large,
+    padding: Spacing.three,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.three,
+  },
+  swatch: {
+    width: 72,
+    height: 72,
+    borderRadius: Radius.medium,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  itemCopy: { flex: 1, gap: Spacing.one },
+  missingItems: {
+    borderRadius: Radius.large,
+    padding: Spacing.four,
+    gap: Spacing.two,
+  },
+});

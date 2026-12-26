@@ -1,7 +1,7 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Image } from "expo-image";
 import { useEffect, useState } from "react";
-import { Alert, Pressable, StyleSheet, View } from "react-native";
+import { Alert, Platform, Pressable, StyleSheet, View } from "react-native";
 
 import {
     AppText,
@@ -26,6 +26,7 @@ export default function WardrobeItemDetailsScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const [item, setItem] = useState<WardrobeItem | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isArchiving, setIsArchiving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -55,27 +56,35 @@ export default function WardrobeItemDetailsScreen() {
     }
   };
 
-  const confirmArchive = () => {
+  const archiveItem = async () => {
     if (!item) return;
-    Alert.alert(
-      "Archive this item?",
-      "It will leave your active wardrobe, but it will not be deleted permanently.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Archive item",
-          style: "destructive",
-          onPress: async () => {
-            try {
-              await archiveWardrobeItem(item.id);
-              goBackToWardrobe();
-            } catch {
-              setError("We could not archive this item.");
-            }
-          },
-        },
-      ],
-    );
+    setIsArchiving(true);
+    setError(null);
+    try {
+      await archiveWardrobeItem(item.id);
+      goBackToWardrobe();
+    } catch {
+      setIsArchiving(false);
+      setError("We could not archive this item.");
+    }
+  };
+
+  const confirmArchive = () => {
+    if (!item || isArchiving) return;
+    const message =
+      "It will leave your active wardrobe, but it will not be deleted permanently.";
+
+    if (Platform.OS === "web") {
+      if (globalThis.confirm(`Archive this item?\n\n${message}`)) {
+        void archiveItem();
+      }
+      return;
+    }
+
+    Alert.alert("Archive this item?", message, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Archive item", style: "destructive", onPress: archiveItem },
+    ]);
   };
 
   if (isLoading)
@@ -209,11 +218,13 @@ export default function WardrobeItemDetailsScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Archive item"
+          accessibilityState={{ disabled: isArchiving }}
           onPress={confirmArchive}
-          style={styles.archiveButton}
+          disabled={isArchiving}
+          style={[styles.archiveButton, isArchiving && styles.disabledAction]}
         >
           <AppText tone="error" variant="caption">
-            Archive item
+            {isArchiving ? "Archiving..." : "Archive item"}
           </AppText>
         </Pressable>
       </View>
@@ -274,4 +285,5 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  disabledAction: { opacity: 0.5 },
 });

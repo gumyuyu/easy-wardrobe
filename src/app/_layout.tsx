@@ -21,7 +21,6 @@ export default function RootLayout() {
         <Stack.Screen name="wardrobe" />
         <Stack.Screen name="add-item" />
         <Stack.Screen name="outfit-builder" />
-        <Stack.Screen name="outfits" />
         <Stack.Screen name="calendar" />
         <Stack.Screen name="record-ootd" />
         <Stack.Screen name="item-details" />

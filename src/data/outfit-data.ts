@@ -1,3 +1,5 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
 import type { WardrobeItem } from "@/data/wardrobe-data";
 
 export type OutfitSection =
@@ -24,40 +26,64 @@ export type OutfitItemRelationship = {
   section: OutfitSection;
 };
 
-const outfits: Outfit[] = [];
-const outfitItems: OutfitItemRelationship[] = [];
+const storageKey = "easy-wardrobe.outfits.v1";
+
+type StoredOutfits = {
+  outfits: Outfit[];
+  relationships: OutfitItemRelationship[];
+};
+
+async function loadStoredOutfits(): Promise<StoredOutfits> {
+  const serialized = await AsyncStorage.getItem(storageKey);
+  if (!serialized) return { outfits: [], relationships: [] };
+
+  try {
+    return JSON.parse(serialized) as StoredOutfits;
+  } catch {
+    return { outfits: [], relationships: [] };
+  }
+}
+
+async function saveStoredOutfits(data: StoredOutfits): Promise<void> {
+  await AsyncStorage.setItem(storageKey, JSON.stringify(data));
+}
 
 export async function saveOutfit(
   draft: Omit<Outfit, "id" | "createdAt">,
   relationships: Array<Omit<OutfitItemRelationship, "outfitId">>,
 ): Promise<Outfit> {
+  const stored = await loadStoredOutfits();
   const outfit: Outfit = {
     ...draft,
     id: `outfit-${Date.now()}`,
     createdAt: new Date().toISOString(),
   };
-  outfits.unshift(outfit);
-  outfitItems.push(
+  stored.outfits.unshift(outfit);
+  stored.relationships.push(
     ...relationships.map((relationship) => ({
       ...relationship,
       outfitId: outfit.id,
     })),
   );
+  await saveStoredOutfits(stored);
   return outfit;
 }
 
 export async function getOutfit(id: string): Promise<Outfit | undefined> {
-  return outfits.find((outfit) => outfit.id === id);
+  const stored = await loadStoredOutfits();
+  return stored.outfits.find((outfit) => outfit.id === id);
 }
 
 export async function getOutfits(): Promise<Outfit[]> {
-  return [...outfits];
+  const stored = await loadStoredOutfits();
+  return [...stored.outfits];
 }
 
 export async function getOutfitRelationships(
   id: string,
 ): Promise<OutfitItemRelationship[]> {
-  return outfitItems.filter((relationship) => relationship.outfitId === id);
+  const stored = await loadStoredOutfits();
+  return stored.relationships.filter((relationship) => relationship.outfitId === id);
 }
 
 export function getSectionForItem(item: WardrobeItem): OutfitSection {
@@ -81,6 +107,5 @@ export function getSectionForItem(item: WardrobeItem): OutfitSection {
 }
 
 export async function clearOutfits(): Promise<void> {
-  outfits.splice(0, outfits.length);
-  outfitItems.splice(0, outfitItems.length);
+  await saveStoredOutfits({ outfits: [], relationships: [] });
 }
