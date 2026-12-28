@@ -1,13 +1,7 @@
-import { useLocalSearchParams } from "expo-router";
+import { Redirect, useLocalSearchParams } from "expo-router";
 
-import { PlaceholderScreen } from "@/components/placeholder-screen";
-
-export default function ItemDetailsScreen() {
+export default function ItemDetailsRoute() {
   const { itemId } = useLocalSearchParams<{ itemId?: string }>();
-  return (
-    <PlaceholderScreen
-      title="Item details"
-      description={`Details for ${itemId ?? "this item"} will appear here.`}
-    />
-  );
+  if (!itemId) return <Redirect href="/wardrobe" />;
+  return <Redirect href={{ pathname: "/wardrobe/[id]", params: { id: itemId } }} />;
 }

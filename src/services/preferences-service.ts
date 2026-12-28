@@ -22,7 +22,6 @@ const defaultPreferences: WardrobePreferences = {
   makeupRemindersEnabled: true,
 };
 
-// Temporary local service until the app has a persistent preferences repository.
 export async function getWardrobePreferences(): Promise<WardrobePreferences> {
   const storedPreferences =
     Platform.OS === "web"

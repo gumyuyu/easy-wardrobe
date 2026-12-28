@@ -14,12 +14,14 @@ import {
     SectionHeader,
 } from "@/components/ui/design-system";
 import { Radius, Spacing } from "@/constants/theme";
-import { getHomeData, type HomeData } from "@/data/mock-home-data";
+import { getHomeData, type HomeData } from "@/data/home-data";
 import { useTheme } from "@/hooks/use-theme";
+import { toLocalDateString } from "@/utils/local-date";
 
 export default function HomeScreen() {
   const router = useRouter();
   const theme = useTheme();
+  const today = new Date();
   const [homeData, setHomeData] = useState<HomeData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -56,9 +58,15 @@ export default function HomeScreen() {
       <View style={styles.header}>
         <View>
           <AppText tone="secondary" variant="caption">
-            THURSDAY, SEPTEMBER 10
+            {today.toLocaleDateString(undefined, {
+              weekday: "long",
+              month: "long",
+              day: "numeric",
+            }).toUpperCase()}
           </AppText>
-          <AppText variant="display">Good morning.</AppText>
+          <AppText variant="display">
+            Good {today.getHours() < 12 ? "morning" : today.getHours() < 18 ? "afternoon" : "evening"}.
+          </AppText>
         </View>
         <View
           accessible
@@ -82,16 +90,34 @@ export default function HomeScreen() {
 
       <SectionHeader title="Today's outfit" />
       <View style={[styles.outfitCard, { backgroundColor: theme.surface }]}>
-        <EmptyState
-          title="Nothing recorded yet"
-          description="Capture what you wear today to build your outfit history."
-          action={
+        {homeData.todayOutfit ? (
+          <View style={styles.todayOutfit}>
+            <AppText variant="title">{homeData.todayOutfit.title}</AppText>
+            <AppText tone="secondary">
+              {homeData.todayOutfit.occasion} · {homeData.todayOutfit.itemCount} {homeData.todayOutfit.itemCount === 1 ? "item" : "items"}
+            </AppText>
             <SecondaryButton
-              label="Record OOTD"
-              onPress={() => router.push("/record-ootd")}
+              label="View today’s outfit"
+              onPress={() =>
+                router.push({
+                  pathname: "/(tabs)/calendar",
+                  params: { date: toLocalDateString(today) },
+                })
+              }
             />
-          }
-        />
+          </View>
+        ) : (
+          <EmptyState
+            title="Nothing recorded yet"
+            description="Capture what you wear today to build your outfit history."
+            action={
+              <SecondaryButton
+                label="Record OOTD"
+                onPress={() => router.push("/record-ootd")}
+              />
+            }
+          />
+        )}
       </View>
 
       <View style={styles.quickActions}>
@@ -124,8 +150,8 @@ export default function HomeScreen() {
             tags={item.tags}
             onPress={() =>
               router.push({
-                pathname: "/item-details",
-                params: { itemId: item.id },
+                pathname: "/wardrobe/[id]",
+                params: { id: item.id },
               })
             }
           />
@@ -146,7 +172,7 @@ export default function HomeScreen() {
             onPress={() =>
               router.push({
                 pathname: "/reminder-details",
-                params: { reminderId: reminder.id },
+                params: { reminderId: reminder.id, itemId: reminder.itemId },
               })
             }
           />
@@ -188,5 +214,6 @@ const styles = StyleSheet.create({
   },
   summaryStat: { flex: 1, alignItems: "center", gap: Spacing.one },
   outfitCard: { borderRadius: Radius.large },
+  todayOutfit: { padding: Spacing.four, gap: Spacing.two },
   quickActions: { gap: Spacing.three },
 });

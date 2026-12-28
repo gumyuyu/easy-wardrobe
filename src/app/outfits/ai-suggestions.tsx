@@ -19,7 +19,7 @@ import {
     RecommendationError,
     type OutfitSuggestion,
 } from "@/services/recommendation-service";
-import { getWardrobePreferences } from "@/services/temporary-preferences-service";
+import { getWardrobePreferences } from "@/services/preferences-service";
 
 const disclaimer =
   "These suggestions are generated from your saved wardrobe and selected preferences. They may be inaccurate or unsuitable. Use your own judgement.";

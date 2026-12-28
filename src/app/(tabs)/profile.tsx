@@ -10,16 +10,18 @@ import {
     SecondaryButton,
 } from "@/components/ui/design-system";
 import { Radius, Spacing } from "@/constants/theme";
-import { getOotdEntries } from "@/data/ootd-data";
-import { getOutfits } from "@/data/outfit-data";
-import { getWardrobeItems } from "@/data/wardrobe-data";
 import { useTheme } from "@/hooks/use-theme";
+import {
+    exportLocalBackup,
+    pickBackupPayload,
+    restoreLocalBackup,
+} from "@/services/backup-service";
 import { clearAllLocalData } from "@/services/local-data-service";
 import {
     getWardrobePreferences,
     saveWardrobePreferences,
     type WardrobePreferences,
-} from "@/services/temporary-preferences-service";
+} from "@/services/preferences-service";
 
 const styleOptions = ["Minimal", "Casual", "Formal","Vintage"];
 const colourOptions = [
@@ -49,6 +51,7 @@ export default function ProfileScreen() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [importing, setImporting] = useState(false);
 
   useEffect(() => {
     getWardrobePreferences()
@@ -87,24 +90,17 @@ export default function ProfileScreen() {
 
   const exportData = async () => {
     setExporting(true);
+    setError(null);
     try {
-      const [items, outfits, ootdEntries] = await Promise.all([
-        getWardrobeItems(),
-        getOutfits(),
-        getOotdEntries(),
-      ]);
-      const exportPayload = JSON.stringify({
-        preferences,
-        items,
-        outfits,
-        ootdEntries,
-      });
+      const result = await exportLocalBackup();
       Alert.alert(
-        "Local export prepared",
-        `Your export contains ${exportPayload.length} characters of local data. Sharing can be connected here later.`,
+        result.shared ? "Backup exported" : "Backup file created",
+        result.shared
+          ? `${result.fileName} is ready to use.`
+          : `The backup was created at ${result.fileUri ?? "the app cache"}.`,
       );
     } catch {
-      setError("We could not prepare your local export.");
+      setError("We could not export your local data. Please try again.");
     } finally {
       setExporting(false);
     }
@@ -134,6 +130,44 @@ export default function ProfileScreen() {
         },
       ],
     );
+  };
+
+  const importData = async () => {
+    setImporting(true);
+    setError(null);
+    try {
+      const payload = await pickBackupPayload();
+      if (!payload) return;
+      setImporting(false);
+      Alert.alert(
+        "Replace local data?",
+        "Restoring this backup will replace the wardrobe, outfits, OOTD history, and preferences currently on this device.",
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Restore backup",
+            style: "destructive",
+            onPress: async () => {
+              setImporting(true);
+              try {
+                await restoreLocalBackup(payload);
+                const restoredPreferences = await getWardrobePreferences();
+                setPreferences({ ...defaultPreferences, ...restoredPreferences });
+                Alert.alert("Backup restored", "Your local data has been restored.");
+              } catch {
+                setError("We could not restore this backup.");
+              } finally {
+                setImporting(false);
+              }
+            },
+          },
+        ],
+      );
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "We could not read this backup.");
+    } finally {
+      setImporting(false);
+    }
   };
 
   if (loading)
@@ -221,7 +255,7 @@ export default function ProfileScreen() {
           <View
             style={[styles.statusDot, { backgroundColor: theme.success }]}
           />
-          <AppText>Local mock service active</AppText>
+          <AppText>Local-first mode active</AppText>
         </View>
         <AppText tone="secondary" variant="caption">
           No backend is connected. Current recommendations run from local saved
@@ -239,7 +273,13 @@ export default function ProfileScreen() {
           label="Export local data"
           onPress={exportData}
           loading={exporting}
-          disabled={exporting}
+          disabled={exporting || importing}
+        />
+        <SecondaryButton
+          label="Import backup"
+          onPress={importData}
+          loading={importing}
+          disabled={exporting || importing}
         />
         <Pressable
           accessibilityRole="button"

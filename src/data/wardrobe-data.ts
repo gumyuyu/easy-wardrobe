@@ -22,6 +22,7 @@ export type WardrobeItem = {
   manufacturerExpiryDate?: string;
   periodAfterOpening?: string;
   reminderEnabled?: boolean;
+  reminderSnoozedUntil?: string;
   notes?: string;
   wearCount: number;
   lastWorn?: string;
@@ -135,6 +136,16 @@ async function saveItems(items: WardrobeItem[]): Promise<void> {
 export async function getWardrobeItems(): Promise<WardrobeItem[]> {
   const items = await loadItems();
   return items.filter((item) => !item.archived);
+}
+
+export async function getAllWardrobeItems(): Promise<WardrobeItem[]> {
+  return loadItems();
+}
+
+export async function replaceAllWardrobeItems(
+  items: WardrobeItem[],
+): Promise<void> {
+  await saveItems(items);
 }
 
 export async function addWardrobeItem(item: WardrobeItem): Promise<void> {

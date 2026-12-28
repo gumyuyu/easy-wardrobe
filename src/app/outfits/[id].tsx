@@ -1,7 +1,7 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Image } from "expo-image";
 import { useEffect, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Alert, StyleSheet, View } from "react-native";
 
 import {
   AppText,
@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/design-system";
 import { Radius, Spacing } from "@/constants/theme";
 import {
+  deleteOutfit,
   getOutfit,
   getOutfitRelationships,
   type Outfit,
@@ -28,6 +29,7 @@ export default function OutfitDetailsScreen() {
   const [items, setItems] = useState<WardrobeItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     if (!id) {
@@ -75,6 +77,30 @@ export default function OutfitDetailsScreen() {
       </ScreenContainer>
     );
 
+  const confirmDelete = () => {
+    Alert.alert(
+      "Delete this outfit?",
+      "This removes the saved combination but keeps all wardrobe items.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete outfit",
+          style: "destructive",
+          onPress: async () => {
+            setDeleting(true);
+            try {
+              await deleteOutfit(outfit.id);
+              router.replace("/(tabs)/outfits");
+            } catch {
+              setError("We could not delete this outfit. Please try again.");
+              setDeleting(false);
+            }
+          },
+        },
+      ],
+    );
+  };
+
   return (
     <ScreenContainer>
       <AppText tone="accent" variant="caption">
@@ -103,12 +129,26 @@ export default function OutfitDetailsScreen() {
         )}
       </View>
       <PrimaryButton
+        label="Edit outfit"
+        onPress={() =>
+          router.push({ pathname: "/outfits/builder", params: { editId: outfit.id } })
+        }
+        disabled={deleting}
+      />
+      <PrimaryButton
         label="Create another outfit"
         onPress={() => router.push("/outfits/builder")}
+        disabled={deleting}
+      />
+      <SecondaryButton
+        label="Delete outfit"
+        onPress={confirmDelete}
+        disabled={deleting}
       />
       <SecondaryButton
         label="Back to outfits"
         onPress={() => router.replace("/(tabs)/outfits")}
+        disabled={deleting}
       />
     </ScreenContainer>
   );

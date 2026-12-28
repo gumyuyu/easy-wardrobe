@@ -1,6 +1,6 @@
 import { Tabs } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { useColorScheme } from "react-native";
+import { useColorScheme, type ColorValue } from "react-native";
 
 import { Colors } from "@/constants/theme";
 
@@ -22,7 +22,7 @@ function TabIcon({
   size,
 }: {
   name: keyof typeof tabIcons;
-  color: string;
+  color: ColorValue;
   size: number;
 }) {
   return <SymbolView name={tabIcons[name]} tintColor={color} size={size} />;

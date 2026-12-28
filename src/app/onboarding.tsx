@@ -16,7 +16,7 @@ import {
     getWardrobePreferences,
     saveWardrobePreferences,
     type WardrobePreferences,
-} from "@/services/temporary-preferences-service";
+} from "@/services/preferences-service";
 
 const colorOptions = ["Black", "White", "Earth tones", "Blue", "Pink", "Green"];
 const styleOptions = ["Minimal", "Casual", "Formal", "Vintage"];

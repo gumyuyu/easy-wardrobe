@@ -28,7 +28,7 @@ export type OutfitItemRelationship = {
 
 const storageKey = "easy-wardrobe.outfits.v1";
 
-type StoredOutfits = {
+export type StoredOutfits = {
   outfits: Outfit[];
   relationships: OutfitItemRelationship[];
 };
@@ -74,6 +74,32 @@ export async function getOutfit(id: string): Promise<Outfit | undefined> {
   return stored.outfits.find((outfit) => outfit.id === id);
 }
 
+export async function updateOutfit(
+  id: string,
+  draft: Omit<Outfit, "id" | "createdAt">,
+  relationships: Array<Omit<OutfitItemRelationship, "outfitId">>,
+): Promise<Outfit> {
+  const stored = await loadStoredOutfits();
+  const index = stored.outfits.findIndex((outfit) => outfit.id === id);
+  const existing = stored.outfits[index];
+  if (!existing) throw new Error("Outfit not found");
+
+  const outfit: Outfit = {
+    ...draft,
+    id: existing.id,
+    createdAt: existing.createdAt,
+  };
+  stored.outfits[index] = outfit;
+  stored.relationships = stored.relationships.filter(
+    (relationship) => relationship.outfitId !== id,
+  );
+  stored.relationships.push(
+    ...relationships.map((relationship) => ({ ...relationship, outfitId: id })),
+  );
+  await saveStoredOutfits(stored);
+  return outfit;
+}
+
 export async function getOutfits(): Promise<Outfit[]> {
   const stored = await loadStoredOutfits();
   return [...stored.outfits];
@@ -84,6 +110,19 @@ export async function getOutfitRelationships(
 ): Promise<OutfitItemRelationship[]> {
   const stored = await loadStoredOutfits();
   return stored.relationships.filter((relationship) => relationship.outfitId === id);
+}
+
+export async function deleteOutfit(id: string): Promise<void> {
+  const stored = await loadStoredOutfits();
+  stored.outfits = stored.outfits.filter((outfit) => outfit.id !== id);
+  stored.relationships = stored.relationships.filter(
+    (relationship) => relationship.outfitId !== id,
+  );
+  await saveStoredOutfits(stored);
+}
+
+export async function replaceAllOutfits(data: StoredOutfits): Promise<void> {
+  await saveStoredOutfits(data);
 }
 
 export function getSectionForItem(item: WardrobeItem): OutfitSection {

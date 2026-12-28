@@ -1,4 +1,4 @@
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import {
   Pressable,
@@ -19,8 +19,11 @@ import {
 } from "@/components/ui/design-system";
 import { Radius, Spacing } from "@/constants/theme";
 import {
+  getOutfit,
+  getOutfitRelationships,
   getSectionForItem,
   saveOutfit,
+  updateOutfit,
   type OutfitSection,
 } from "@/data/outfit-data";
 import { getWardrobeItems, type WardrobeItem } from "@/data/wardrobe-data";
@@ -38,6 +41,8 @@ const sections: Array<{ key: OutfitSection; label: string }> = [
 export default function OutfitBuilderScreen() {
   const router = useRouter();
   const theme = useTheme();
+  const params = useLocalSearchParams<{ editId?: string }>();
+  const editId = typeof params.editId === "string" ? params.editId : undefined;
   const [items, setItems] = useState<WardrobeItem[]>([]);
   const [selected, setSelected] = useState<
     Partial<Record<OutfitSection, WardrobeItem[]>>
@@ -54,11 +59,32 @@ export default function OutfitBuilderScreen() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    getWardrobeItems()
-      .then(setItems)
+    Promise.all([
+      getWardrobeItems(),
+      editId ? getOutfit(editId) : Promise.resolve(undefined),
+      editId ? getOutfitRelationships(editId) : Promise.resolve([]),
+    ])
+      .then(([loadedItems, existing, relationships]) => {
+        setItems(loadedItems);
+        if (!existing) return;
+        setName(existing.name);
+        setOccasion(existing.occasion);
+        setSeason(existing.season);
+        setNotes(existing.notes);
+        const grouped: Partial<Record<OutfitSection, WardrobeItem[]>> = {};
+        for (const relationship of relationships) {
+          const item = loadedItems.find((entry) => entry.id === relationship.itemId);
+          if (!item) continue;
+          grouped[relationship.section] = [
+            ...(grouped[relationship.section] ?? []),
+            item,
+          ];
+        }
+        setSelected(grouped);
+      })
       .catch(() => setError("We could not load wardrobe items."))
       .finally(() => setLoading(false));
-  }, []);
+  }, [editId]);
 
   const selectedIds = new Set(
     Object.values(selected)
@@ -90,16 +116,16 @@ export default function OutfitBuilderScreen() {
     setSaving(true);
     setError(null);
     try {
-      const outfit = await saveOutfit(
-        {
-          name: name.trim(),
-          occasion: occasion.trim() || "Everyday",
-          season: season.trim() || "All year",
-          notes: notes.trim(),
-          itemIds: relationships.map((relationship) => relationship.itemId),
-        },
-        relationships,
-      );
+      const draft = {
+        name: name.trim(),
+        occasion: occasion.trim() || "Everyday",
+        season: season.trim() || "All year",
+        notes: notes.trim(),
+        itemIds: relationships.map((relationship) => relationship.itemId),
+      };
+      const outfit = editId
+        ? await updateOutfit(editId, draft, relationships)
+        : await saveOutfit(draft, relationships);
       router.replace({ pathname: "/outfits/[id]", params: { id: outfit.id } });
     } catch {
       setError("We could not save this outfit. Please try again.");
@@ -131,7 +157,9 @@ export default function OutfitBuilderScreen() {
       <AppText tone="accent" variant="caption">
         OUTFIT BUILDER
       </AppText>
-      <AppText variant="display">Create outfit</AppText>
+        <AppText variant="display">
+          {editId ? "Edit outfit" : "Create outfit"}
+        </AppText>
       <Field
         label="Outfit name"
         value={name}
@@ -315,7 +343,7 @@ export default function OutfitBuilderScreen() {
         </AppText>
       )}
       <PrimaryButton
-        label="Save outfit"
+        label={editId ? "Save changes" : "Save outfit"}
         onPress={save}
         disabled={saving}
         loading={saving}

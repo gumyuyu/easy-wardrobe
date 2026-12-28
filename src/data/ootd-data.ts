@@ -1,7 +1,9 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
 import {
-    getWardrobeItem,
-    recordWardrobeItemWorn,
-    updateWardrobeItem,
+  getWardrobeItem,
+  recordWardrobeItemWorn,
+  updateWardrobeItem,
 } from "@/data/wardrobe-data";
 
 export type OotdEntry = {
@@ -22,25 +24,64 @@ export type OotdRelationship = {
   itemId?: string;
 };
 
-const entries: OotdEntry[] = [];
-const relationships: OotdRelationship[] = [];
+export type StoredOotdData = {
+  entries: OotdEntry[];
+  relationships: OotdRelationship[];
+};
+
+const storageKey = "easy-wardrobe.ootd.v1";
+
+async function loadStoredOotd(): Promise<StoredOotdData> {
+  const serialized = await AsyncStorage.getItem(storageKey);
+  if (!serialized) return { entries: [], relationships: [] };
+
+  try {
+    const parsed = JSON.parse(serialized) as Partial<StoredOotdData>;
+    return {
+      entries: Array.isArray(parsed.entries) ? parsed.entries : [],
+      relationships: Array.isArray(parsed.relationships)
+        ? parsed.relationships
+        : [],
+    };
+  } catch {
+    return { entries: [], relationships: [] };
+  }
+}
+
+async function saveStoredOotd(data: StoredOotdData): Promise<void> {
+  await AsyncStorage.setItem(storageKey, JSON.stringify(data));
+}
 
 export async function getOotdEntries(): Promise<OotdEntry[]> {
-  return [...entries];
+  const stored = await loadStoredOotd();
+  return [...stored.entries];
 }
 
 export async function getOotdEntry(
   date: string,
 ): Promise<OotdEntry | undefined> {
-  return entries.find((entry) => entry.date === date);
+  const stored = await loadStoredOotd();
+  return stored.entries.find((entry) => entry.date === date);
+}
+
+export async function getOotdRelationships(
+  id: string,
+): Promise<OotdRelationship[]> {
+  const stored = await loadStoredOotd();
+  return stored.relationships.filter((relationship) => relationship.ootdId === id);
+}
+
+export async function replaceAllOotdData(data: StoredOotdData): Promise<void> {
+  await saveStoredOotd(data);
 }
 
 export async function saveOotdEntry(
   draft: Omit<OotdEntry, "id" | "createdAt">,
   selectedOutfitId?: string,
 ): Promise<OotdEntry> {
+  const stored = await loadStoredOotd();
   const uniqueItemIds = [...new Set(draft.itemIds)];
-  const existing = entries.find((entry) => entry.date === draft.date);
+  const existing = stored.entries.find((entry) => entry.date === draft.date);
   const entry: OotdEntry = existing
     ? { ...existing, ...draft, itemIds: uniqueItemIds }
     : {
@@ -51,24 +92,24 @@ export async function saveOotdEntry(
       };
 
   if (existing) {
-    const index = entries.findIndex(
+    const index = stored.entries.findIndex(
       (candidate) => candidate.id === existing.id,
     );
-    entries[index] = entry;
+    stored.entries[index] = entry;
   } else {
-    entries.unshift(entry);
+    stored.entries.unshift(entry);
   }
 
   const previousItemIds = new Set(existing?.itemIds ?? []);
-  for (let index = relationships.length - 1; index >= 0; index -= 1) {
-    if (relationships[index].ootdId === entry.id)
-      relationships.splice(index, 1);
-  }
-  relationships.push(
+  stored.relationships = stored.relationships.filter(
+    (relationship) => relationship.ootdId !== entry.id,
+  );
+  stored.relationships.push(
     ...uniqueItemIds.map((itemId) => ({ ootdId: entry.id, itemId })),
   );
   if (selectedOutfitId)
-    relationships.push({ ootdId: entry.id, outfitId: selectedOutfitId });
+    stored.relationships.push({ ootdId: entry.id, outfitId: selectedOutfitId });
+
   for (const itemId of uniqueItemIds) {
     if (!previousItemIds.has(itemId))
       await recordWardrobeItemWorn(itemId, draft.date);
@@ -82,12 +123,15 @@ export async function saveOotdEntry(
         });
     }
   }
+
+  await saveStoredOotd(stored);
   return entry;
 }
 
 export async function deleteOotdEntry(id: string): Promise<void> {
-  const index = entries.findIndex((entry) => entry.id === id);
-  const entry = entries[index];
+  const stored = await loadStoredOotd();
+  const index = stored.entries.findIndex((entry) => entry.id === id);
+  const entry = stored.entries[index];
   if (entry) {
     for (const itemId of entry.itemIds) {
       const item = await getWardrobeItem(itemId);
@@ -97,13 +141,13 @@ export async function deleteOotdEntry(id: string): Promise<void> {
         });
     }
   }
-  if (index >= 0) entries.splice(index, 1);
-  for (let index = relationships.length - 1; index >= 0; index -= 1) {
-    if (relationships[index].ootdId === id) relationships.splice(index, 1);
-  }
+  if (index >= 0) stored.entries.splice(index, 1);
+  stored.relationships = stored.relationships.filter(
+    (relationship) => relationship.ootdId !== id,
+  );
+  await saveStoredOotd(stored);
 }
 
 export async function clearOotdEntries(): Promise<void> {
-  entries.splice(0, entries.length);
-  relationships.splice(0, relationships.length);
+  await saveStoredOotd({ entries: [], relationships: [] });
 }
