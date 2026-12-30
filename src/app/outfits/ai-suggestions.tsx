@@ -1,6 +1,13 @@
 import { useRouter } from "expo-router";
-import { useState } from "react";
-import { Pressable, StyleSheet, TextInput, View } from "react-native";
+import { Image } from "expo-image";
+import { useCallback, useEffect, useState } from "react";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  View,
+} from "react-native";
 
 import {
     AppText,
@@ -10,6 +17,7 @@ import {
     ScreenContainer,
     SecondaryButton,
 } from "@/components/ui/design-system";
+import { MultiSelectField, SelectField } from "@/components/ui/form-fields";
 import { Radius, Spacing } from "@/constants/theme";
 import { getSectionForItem, saveOutfit } from "@/data/outfit-data";
 import { getWardrobeItems, type WardrobeItem } from "@/data/wardrobe-data";
@@ -21,8 +29,8 @@ import {
 } from "@/services/recommendation-service";
 import { getWardrobePreferences } from "@/services/preferences-service";
 
-const disclaimer =
-  "These suggestions are generated from your saved wardrobe and selected preferences. They may be inaccurate or unsuitable. Use your own judgement.";
+const occasionOptions = ["Formal", "Casual", "Smart casual", "Versatile"];
+const seasonOptions = ["Spring", "Summer", "Autumn", "Winter"];
 const styleOptions = ["Minimal", "Casual", "Formal", "Vintage"];
 const colourOptions = [
   "Black",
@@ -44,6 +52,9 @@ export default function AiSuggestionsScreen() {
   const [seasonalColour, setSeasonalColour] = useState("");
   const [suggestions, setSuggestions] = useState<OutfitSuggestion[]>([]);
   const [items, setItems] = useState<WardrobeItem[]>([]);
+  const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
+  const [itemsLoading, setItemsLoading] = useState(true);
+  const [wardrobeLoadError, setWardrobeLoadError] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [rejected, setRejected] = useState<string[]>([]);
@@ -51,6 +62,35 @@ export default function AiSuggestionsScreen() {
     null,
   );
   const [savingSuggestion, setSavingSuggestion] = useState<string | null>(null);
+
+  const loadWardrobe = useCallback(async () => {
+    setItemsLoading(true);
+    setWardrobeLoadError(false);
+    try {
+      setItems(await getWardrobeItems());
+    } catch {
+      setWardrobeLoadError(true);
+    } finally {
+      setItemsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    getWardrobeItems()
+      .then((wardrobe) => {
+        if (active) setItems(wardrobe);
+      })
+      .catch(() => {
+        if (active) setWardrobeLoadError(true);
+      })
+      .finally(() => {
+        if (active) setItemsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const toggle = (
     values: string[],
@@ -72,9 +112,22 @@ export default function AiSuggestionsScreen() {
         getWardrobePreferences(),
       ]);
       setItems(wardrobe);
+      const availableSelectedIds = selectedItemIds.filter((id) =>
+        wardrobe.some((item) => item.id === id),
+      );
+      setSelectedItemIds(availableSelectedIds);
+      if (!wardrobe.length) {
+        setSuggestions([]);
+        setSelectedSuggestionId(null);
+        setError(
+          "Your wardrobe is empty. Add a few pieces first, then come back for outfit ideas.",
+        );
+        return;
+      }
       const requestData = {
         occasion,
         season,
+        selectedItemIds: availableSelectedIds,
         preferredColours: colours.length
           ? colours
           : preferences.preferredColors,
@@ -88,6 +141,7 @@ export default function AiSuggestionsScreen() {
             id,
             name,
             category,
+            subcategory,
             colour,
             season: itemSeason,
             occasion: itemOccasion,
@@ -98,6 +152,7 @@ export default function AiSuggestionsScreen() {
             id,
             name,
             category,
+            subcategory,
             colour,
             season: itemSeason,
             occasion: itemOccasion,
@@ -114,19 +169,15 @@ export default function AiSuggestionsScreen() {
       setSuggestions(usableSuggestions);
       setSelectedSuggestionId(usableSuggestions[0]?.id ?? null);
       if (!usableSuggestions.length)
-        setError(
-          "No suitable suggestions were returned. Try adjusting the context.",
-        );
+        setError("Nothing quite fits those choices. Try another occasion or season.");
     } catch (caught) {
       if (caught instanceof RecommendationError) setError(caught.message);
       else if (caught instanceof Error && caught.message === "TIMEOUT")
         setError(
-          "Suggestions took too long. Check your connection and try again.",
+          "This is taking a little longer than expected. Please try again.",
         );
       else
-        setError(
-          "Suggestions are unavailable right now. Please check your connection and try again.",
-        );
+        setError("I couldn't put together outfit ideas just now. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -162,67 +213,176 @@ export default function AiSuggestionsScreen() {
 
   return (
     <ScreenContainer>
-      <AppText tone="accent" variant="caption">
-        WARDROBEWISE RECOMMENDATIONS
-      </AppText>
-      <AppText variant="display">Find an outfit</AppText>
+      <AppText variant="display">What are you dressing for?</AppText>
       <AppText tone="secondary">
-        Tell us a little about the moment. We only use saved wardrobe details
-        and selected preferences.
+        Choose an occasion and season. Add any preferences to find ideas from
+        pieces you already own.
       </AppText>
-      <View style={[styles.disclaimer, { backgroundColor: theme.warningSoft }]}>
-        <AppText tone="secondary" variant="caption">
-          {disclaimer}
-        </AppText>
+      <View style={styles.contextFields}>
+        <SelectField
+          label="Occasion"
+          value={occasion}
+          options={occasionOptions}
+          onChange={setOccasion}
+          placeholder="Choose an occasion"
+        />
+        <MultiSelectField
+          label="Season"
+          value={season}
+          options={seasonOptions}
+          onChange={setSeason}
+        />
       </View>
-      <Field
-        label="Occasion"
-        value={occasion}
-        onChangeText={setOccasion}
-        placeholder="e.g. work, dinner"
-      />
-      <Field
-        label="Season"
-        value={season}
-        onChangeText={setSeason}
-        placeholder="e.g. autumn"
-      />
-      <ChipGroup
-        label="Preferred colours"
-        options={colourOptions}
-        selected={colours}
-        onToggle={(value) => toggle(colours, value, setColours)}
-      />
-      <ChipGroup
-        label="Style preferences"
-        options={styleOptions}
-        selected={stylePreferences}
-        onToggle={(value) =>
-          toggle(stylePreferences, value, setStylePreferences)
-        }
-      />
-      <ChipGroup
-        label="Seasonal-colour category"
-        options={["Spring", "Summer", "Autumn", "Winter"]}
-        selected={seasonalColour ? [seasonalColour] : []}
-        onToggle={(value) =>
-          setSeasonalColour(seasonalColour === value ? "" : value)
-        }
-      />
-      <Field
-        label="Anything else? (optional)"
-        value={request}
-        onChangeText={setRequest}
-        placeholder="comfortable, formal, suitable for a rainy day"
-        multiline
-      />
+      <View style={styles.itemPicker}>
+        <View style={styles.sectionHeading}>
+          <AppText variant="title">Start with a piece</AppText>
+          <AppText tone="secondary" variant="caption">
+            Optional: choose pieces you want to wear. We will build each look
+            around them.
+          </AppText>
+        </View>
+        {itemsLoading ? (
+          <AppText tone="muted" variant="caption">
+            Loading your saved pieces...
+          </AppText>
+        ) : wardrobeLoadError ? (
+          <View style={styles.loadError}>
+            <AppText tone="error" variant="caption">
+              We could not load your wardrobe.
+            </AppText>
+            <SecondaryButton
+              label="Try again"
+              onPress={loadWardrobe}
+            />
+          </View>
+        ) : items.length ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.itemChoices}
+          >
+            {items.map((item) => {
+              const isSelected = selectedItemIds.includes(item.id);
+              const selectedText = isSelected
+                ? { color: theme.onAccent }
+                : undefined;
+              return (
+                <Pressable
+                  key={item.id}
+                  accessibilityRole="checkbox"
+                  accessibilityLabel={`${item.name}, ${item.category}`}
+                  accessibilityState={{ checked: isSelected }}
+                  onPress={() =>
+                    setSelectedItemIds((current) =>
+                      current.includes(item.id)
+                        ? current.filter((id) => id !== item.id)
+                        : [...current, item.id],
+                    )
+                  }
+                  style={[
+                    styles.itemChoice,
+                    {
+                      backgroundColor: isSelected
+                        ? theme.accent
+                        : theme.surface,
+                      borderColor: isSelected ? theme.accent : theme.border,
+                    },
+                  ]}
+                >
+                  {item.imageUri ? (
+                    <Image
+                      source={{ uri: item.imageUri }}
+                      contentFit="cover"
+                      style={styles.itemSwatch}
+                    />
+                  ) : (
+                    <View
+                      style={[
+                        styles.itemSwatch,
+                        { backgroundColor: item.imageColor },
+                      ]}
+                    />
+                  )}
+                  <View style={styles.itemCopy}>
+                    <AppText numberOfLines={1} style={selectedText}>
+                      {item.name}
+                    </AppText>
+                    <AppText
+                      tone={isSelected ? "primary" : "secondary"}
+                      variant="caption"
+                      numberOfLines={1}
+                      style={selectedText}
+                    >
+                      {item.category}
+                    </AppText>
+                  </View>
+                  {isSelected && (
+                    <AppText
+                      style={selectedText}
+                      accessibilityLabel="Selected"
+                    >
+                      ✓
+                    </AppText>
+                  )}
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        ) : (
+          <AppText tone="muted" variant="caption">
+            Add a few pieces to your wardrobe to build looks around them.
+          </AppText>
+        )}
+      </View>
+      <View
+        style={[
+          styles.preferences,
+          { backgroundColor: theme.surface, borderColor: theme.border },
+        ]}
+      >
+        <View style={styles.sectionHeading}>
+          <AppText variant="title">Make it yours</AppText>
+          <AppText tone="secondary" variant="caption">
+            Optional: choose what matters to you, or leave these blank.
+          </AppText>
+        </View>
+        <ChipGroup
+          label="Preferred colours"
+          options={colourOptions}
+          selected={colours}
+          onToggle={(value) => toggle(colours, value, setColours)}
+        />
+        <ChipGroup
+          label="Style"
+          options={styleOptions}
+          selected={stylePreferences}
+          onToggle={(value) =>
+            toggle(stylePreferences, value, setStylePreferences)
+          }
+        />
+        <ChipGroup
+          label="Colour season"
+          options={seasonOptions}
+          selected={seasonalColour ? [seasonalColour] : []}
+          onToggle={(value) =>
+            setSeasonalColour(seasonalColour === value ? "" : value)
+          }
+        />
+        <Field
+          label="Anything to keep in mind?"
+          value={request}
+          onChangeText={setRequest}
+          placeholder="e.g. comfortable shoes or a chance of rain"
+          multiline
+        />
+      </View>
       <PrimaryButton
-        label="Get Suggestions"
+        label="Show me outfit ideas"
         onPress={getSuggestions}
         loading={loading}
-        disabled={loading}
+        disabled={loading || itemsLoading || wardrobeLoadError}
       />
-      {loading && <LoadingState label="Thinking through your wardrobe..." />}
+      {loading && <LoadingState label="Putting a few looks together..." />}
       {error && !loading && (
         <ErrorState
           description={error}
@@ -232,9 +392,10 @@ export default function AiSuggestionsScreen() {
         />
       )}
       {!loading &&
-        suggestions.map((suggestion) => (
+        suggestions.map((suggestion, index) => (
           <SuggestionCard
             key={suggestion.id}
+            number={index + 1}
             suggestion={suggestion}
             items={items}
             selected={selectedSuggestionId === suggestion.id}
@@ -306,7 +467,7 @@ function Field({
           {
             color: theme.text,
             backgroundColor: theme.surface,
-            borderColor: theme.border,
+            borderColor: theme.accent,
           },
         ]}
       />
@@ -343,15 +504,16 @@ function ChipGroup({
                 styles.chip,
                 {
                   backgroundColor: isSelected
-                    ? theme.accentSoft
-                    : theme.backgroundElement,
-                  borderColor: isSelected ? theme.accent : "transparent",
+                    ? theme.accent
+                    : theme.surface,
+                  borderColor: isSelected ? theme.accent : theme.border,
                 },
               ]}
             >
               <AppText
                 tone={isSelected ? "accent" : "secondary"}
                 variant="caption"
+                style={isSelected ? { color: theme.onAccent } : undefined}
               >
                 {option}
               </AppText>
@@ -364,6 +526,7 @@ function ChipGroup({
 }
 
 function SuggestionCard({
+  number,
   suggestion,
   items,
   selected,
@@ -372,6 +535,7 @@ function SuggestionCard({
   saving,
   onReject,
 }: {
+  number: number;
   suggestion: OutfitSuggestion;
   items: WardrobeItem[];
   selected: boolean;
@@ -405,11 +569,9 @@ function SuggestionCard({
         ))}
       </View>
       <View style={styles.suggestionHeader}>
-        <AppText variant="title">A considered combination</AppText>
+        <AppText variant="title">Look {number}</AppText>
         {selected && (
-          <AppText tone="accent" variant="caption">
-            SELECTED
-          </AppText>
+          <AppText tone="accent" variant="caption">Your pick</AppText>
         )}
       </View>
       {selectedItems.map((item) => (
@@ -423,28 +585,60 @@ function SuggestionCard({
       </AppText>
       <View style={styles.actions}>
         <SecondaryButton
-          label={selected ? "Selected look" : "Select this look"}
+          label={selected ? "Your pick" : "Choose this look"}
           onPress={onSelect}
           disabled={saving}
           accessibilityState={{ selected }}
         />
         <PrimaryButton
-          label="Save selected outfit"
+          label="Save this outfit"
           onPress={onSave}
           disabled={!selected || saving}
           loading={saving}
         />
-        <SecondaryButton label="Reject" onPress={onReject} disabled={saving} />
+        <SecondaryButton
+          label="Skip this idea"
+          onPress={onReject}
+          disabled={saving}
+        />
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  contextFields: { gap: Spacing.four },
+  itemPicker: { gap: Spacing.two },
+  itemChoices: { gap: Spacing.two },
+  itemChoice: {
+    minWidth: 180,
+    maxWidth: 240,
+    minHeight: 76,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.two,
+    padding: Spacing.three,
+    borderRadius: Radius.medium,
+    borderWidth: 1.5,
+  },
+  itemSwatch: {
+    width: 36,
+    height: 36,
+    borderRadius: Radius.small,
+  },
+  itemCopy: { flex: 1, minWidth: 0, gap: Spacing.one },
+  loadError: { gap: Spacing.two },
+  preferences: {
+    borderRadius: Radius.large,
+    borderWidth: 1,
+    padding: Spacing.four,
+    gap: Spacing.four,
+  },
+  sectionHeading: { gap: Spacing.one },
   field: { gap: Spacing.two },
   input: {
     minHeight: 50,
-    borderWidth: 1,
+    borderWidth: 2,
     borderRadius: Radius.medium,
     paddingHorizontal: Spacing.four,
     fontSize: 16,
@@ -458,12 +652,11 @@ const styles = StyleSheet.create({
   chip: {
     minHeight: 44,
     borderRadius: Radius.pill,
-    borderWidth: 2,
+    borderWidth: 1.5,
     paddingHorizontal: Spacing.three,
     alignItems: "center",
     justifyContent: "center",
   },
-  disclaimer: { borderRadius: Radius.medium, padding: Spacing.three },
   suggestion: {
     borderRadius: Radius.large,
     padding: Spacing.four,

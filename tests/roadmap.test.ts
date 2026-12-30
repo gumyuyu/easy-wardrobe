@@ -56,6 +56,93 @@ describe("recommendation service", () => {
     expect(suggestions[0]?.itemIds).toContain("work-blue");
     expect(suggestions[0]?.confidenceNote).toContain("match");
   });
+
+  it("matches any season selected in the comma-separated season field", async () => {
+    const suggestions = await getOutfitSuggestions({
+      occasion: "",
+      season: "Summer, Winter",
+      preferredColours: [],
+      stylePreferences: [],
+      wardrobe: [
+        {
+          id: "winter-coat",
+          name: "Winter coat",
+          category: "Clothing",
+          colour: "Black",
+          season: "Winter",
+          occasion: "Everyday",
+          tags: [],
+          imageColor: "#000",
+          imageLabel: "Coat",
+        },
+        {
+          id: "all-year-shirt",
+          name: "All-year shirt",
+          category: "Clothing",
+          colour: "White",
+          season: "All year",
+          occasion: "Everyday",
+          tags: [],
+          imageColor: "#fff",
+          imageLabel: "Shirt",
+        },
+      ],
+    });
+
+    expect(suggestions[0]?.itemIds).toContain("winter-coat");
+  });
+
+  it("keeps chosen pieces in each idea and ranks matching pieces higher", async () => {
+    const suggestions = await getOutfitSuggestions({
+      occasion: "",
+      season: "",
+      selectedItemIds: ["blue-top"],
+      preferredColours: [],
+      stylePreferences: [],
+      wardrobe: [
+        {
+          id: "blue-top",
+          name: "Navy top",
+          category: "Clothing",
+          subcategory: "Tops",
+          colour: "Navy",
+          season: "All year",
+          occasion: "Everyday",
+          tags: [],
+          imageColor: "#00f",
+          imageLabel: "Top",
+        },
+        {
+          id: "blue-trousers",
+          name: "Blue trousers",
+          category: "Clothing",
+          subcategory: "Bottoms",
+          colour: "Blue",
+          season: "All year",
+          occasion: "Everyday",
+          tags: [],
+          imageColor: "#00a",
+          imageLabel: "Trousers",
+        },
+        {
+          id: "red-trousers",
+          name: "Red trousers",
+          category: "Clothing",
+          subcategory: "Bottoms",
+          colour: "Red",
+          season: "All year",
+          occasion: "Everyday",
+          tags: [],
+          imageColor: "#f00",
+          imageLabel: "Trousers",
+        },
+      ],
+    });
+
+    expect(suggestions[0]?.itemIds).toContain("blue-top");
+    expect(suggestions.every((suggestion) => suggestion.itemIds.includes("blue-top"))).toBe(true);
+    expect(suggestions[0]?.itemIds).toContain("blue-trousers");
+  });
 });
 
 describe("backup validation", () => {
